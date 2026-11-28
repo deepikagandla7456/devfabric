@@ -211,8 +211,8 @@ See [CONTRIBUTING.md](.github/CONTRIBUTING.md) for the contribution workflow and
 
 ## Project maintainers
 
-No maintainer roster or project contact address is checked into this repository. For questions, use the repository’s GitHub Issues and tag the repository owner, [@deepikagandla7456](https://github.com/deepikagandla7456), where appropriate. Please see [SECURITY.md](.github/SECURITY.md) for reporting security concerns.
+For questions, use the repository’s GitHub Issues and tag the repository owner, [@deepikagandla7456](https://github.com/deepikagandla7456), where appropriate. Please see [SECURITY.md](.github/SECURITY.md) for reporting security concerns.
 
 ## License
 
-No license file or confirmed license is present in the repository. The project license needs to be selected and added by the project owner before contributors can be told that reuse or contribution is covered by a particular open-source license.
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
