@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Contribution and good first issue guidance
+    url: https://github.com/deepikagandla7456/devfabric/blob/main/.github/GOOD_FIRST_ISSUE.md
+    about: Read how to get started and check whether a proposed task is already an open issue.

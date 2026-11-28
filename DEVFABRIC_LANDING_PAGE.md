@@ -1,60 +1,28 @@
-# DevFabric Landing Page (Beta Signup)
+# DevFabric
 
-## Join 100+ Early Adopters
+## An open-source project exploring better developer workflows
 
-### Why DevFabric?
-As a developer, you lose 2+ hours daily to:
-- Manual code reviews
-- Writing boilerplate tests  
-- Debugging confusing errors
-- Deploying to the wrong environment
+DevFabric is an early-stage project exploring how AI-assisted tools might help developers understand code, investigate errors, generate test starting points, and improve everyday development workflows.
 
-### Our Solution
-DevFabric is an AI teammate that:
-- ✅ Explains code in plain English
-- ✅ Auto-generates test cases
-- ✅ Finds bugs before they reach prod
-- ✅ Deploys with one command
+## Why we are building it
 
-### Beta Program Benefits
-- **Free lifetime access** to all features
-- **Exclusive influence** on product roadmap
-- **Direct access** to DevFabric team
-- **Become a co-maintainer** and earn contributor points
+Developers often need to understand unfamiliar code, troubleshoot problems, and create tests alongside their main work. DevFabric aims to explore practical support for those tasks in an open, contributor-friendly project. The current repository is a prototype, and its behavior and limitations are documented openly.
 
-### Join the Beta - Limited to 500 Users
+## What exists today
 
-<div style="background: #161b22; padding: 32px; border-radius: 12px; margin: 32px 0;">
+- A small FastAPI backend with health, explanation, test-generation, and debugging endpoints.
+- A React interface with code input and an operation selector. Its API connection and operation handling are incomplete.
+- Basic local heuristics for code explanation/debugging and simple Python test stubs; these are not production-quality AI features.
+- Rust CLI and server scaffolding that is not currently buildable or integrated.
 
-<h3 style="margin-bottom: 16px;">Sign Up Here</h3>
+The optional OpenAI code path is incomplete, and no working local-model integration is configured. See the [README](README.md) for setup instructions and a fuller implementation-status breakdown.
 
-<form style="max-width: 500px; margin: 0 auto;">
-  <div style="margin-bottom: 16px;">
-    <label style="display: block; margin-bottom: 8px; color: #8b949e;">Email</label>
-    <input type="email" style="width: 100%; padding: 12px; background: #0d1117; border: 1px solid #30363d; border-radius: 6px; color: #e6edf3;" placeholder="your@email.com" required />
-  </div>
-  <button type="submit" style="width: 100%; padding: 12px; background: #238636; border: none; border-radius: 6px; color: white; font-weight: 600;">
-    Join Beta
-  </button>
-</form>
+## What we hope to improve
 
-<p style="margin-top: 24px; font-size: 0.85rem; color: #8b949e;">
-  Already used AI coding tools? We're building something 10x better.
-</p>
-</div>
+The near-term focus is on backend tests, clearer API behavior, a working frontend-to-backend flow, and reliable contributor setup. Later work may improve AI provider integrations, CLI workflows, language support, and developer-tool integrations as the project matures.
 
-<h3 style="margin: 32px 0 16px;">What Our Beta Users Say</h3>
-<div style="display: grid; gap: 16px;">
-  <div style="background: #0d1117; padding: 16px; border-radius: 8px;">
-    <p><strong>@john_dev:</strong> "This actually saved me 4 hours this week on test generation alone!"</p>
-  </div>
-  <div style="background: #0d1117; padding: 16px; border-radius: 8px;">
-    <p><strong>@sarah_code:</strong> "The AI debugging feature caught 3 bugs I introduced last week!"</p>
-  </div>
-</div>
+## Contribute
 
-<p style="margin: 32px 0 0; font-size: 0.85rem; color: #8b949e;">
-  Privacy guaranteed: Your code never leaves your machine without your permission.
-</p>
-</div>
-</div>
+Contributions are welcome in frontend development, backend engineering, AI integrations, CLI development, testing, and documentation. Start with the [contribution guide](.github/CONTRIBUTING.md) and [starter issue roadmap](STARTER_ISSUES.md), or open an issue to discuss an idea.
+
+**Repository:** [github.com/deepikagandla7456/devfabric](https://github.com/deepikagandla7456/devfabric)
