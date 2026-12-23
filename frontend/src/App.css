@@ -171,6 +171,34 @@ input:focus {
   border-color: var(--accent);
 }
 
+textarea.input-error,
+textarea.input-error:focus {
+  border-color: var(--error);
+}
+
+.editor-meta {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.editor-meta.warning {
+  color: var(--warning);
+}
+
+.editor-meta.error {
+  color: var(--error);
+}
+
+.editor-warning {
+  font-weight: 600;
+}
+
 .context-row {
   margin-top: 14px;
   display: flex;

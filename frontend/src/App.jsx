@@ -34,6 +34,9 @@ export function getPendingTasks(tasks: Task[]): Task[] {
 }`,
 };
 
+const MAX_CODE_LENGTH = 50000;
+const CODE_LENGTH_WARNING_THRESHOLD = 0.9;
+
 const OPERATIONS = [
   {
     id: 'explain',
@@ -67,6 +70,17 @@ function App() {
   const [copied, setCopied] = useState(false);
 
   const selectedOp = OPERATIONS.find((op) => op.id === operation) || OPERATIONS[0];
+  const charCount = code.length;
+  const lineCount = code ? code.split(/\r?\n/).length : 0;
+  const isOverLimit = charCount > MAX_CODE_LENGTH;
+  const isNearLimit =
+    !isOverLimit && charCount >= MAX_CODE_LENGTH * CODE_LENGTH_WARNING_THRESHOLD;
+  const limitStatusClass = isOverLimit ? 'error' : isNearLimit ? 'warning' : '';
+  const limitWarningText = isOverLimit
+    ? `Exceeds ${MAX_CODE_LENGTH.toLocaleString('en-US')} character limit`
+    : isNearLimit
+      ? `Approaching ${MAX_CODE_LENGTH.toLocaleString('en-US')} character limit`
+      : '';
 
   const handleLanguageChange = (e) => {
     const nextLang = e.target.value;
@@ -216,12 +230,26 @@ function App() {
 
           <textarea
             aria-label="Code to analyze"
+            className={isOverLimit ? 'input-error' : undefined}
             value={code}
             onChange={(e) => setCode(e.target.value)}
             placeholder="Paste your source code here..."
             rows={12}
             spellCheck={false}
           />
+
+          <div className={`editor-meta ${limitStatusClass}`.trim()} aria-live="polite">
+            <span className="editor-counts">
+              {lineCount} {lineCount === 1 ? 'line' : 'lines'} ·{' '}
+              {charCount.toLocaleString('en-US')} / {MAX_CODE_LENGTH.toLocaleString('en-US')}{' '}
+              characters
+            </span>
+            {limitWarningText && (
+              <span className="editor-warning" role="status">
+                {limitWarningText}
+              </span>
+            )}
+          </div>
 
           {operation !== 'generate-tests' && (
             <div className="context-row">
