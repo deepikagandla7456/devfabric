@@ -251,6 +251,13 @@ input:focus {
   flex-wrap: wrap;
 }
 
+.response-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .provider-badge {
   font-size: 0.78rem;
   padding: 3px 10px;
