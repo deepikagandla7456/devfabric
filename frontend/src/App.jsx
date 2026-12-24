@@ -147,6 +147,27 @@ function App() {
     return (response.issues || []).join('\n');
   };
 
+  const getTestFilename = (lang) => {
+    if (lang === 'python') return 'test_generated.py';
+    if (lang === 'typescript') return 'generated.test.ts';
+    if (lang === 'javascript') return 'generated.test.js';
+    return 'generated_tests.txt';
+  };
+
+  const handleDownloadTests = () => {
+    const text = (response?.tests || []).join('\n\n');
+    if (!text) return;
+    const blob = new Blob([`${text}\n`], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = getTestFilename(response.language || language);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
   const handleCopy = async () => {
     const text = getCopyText();
     if (!text) return;
@@ -261,9 +282,20 @@ function App() {
                 <h2>Result</h2>
                 <span className="provider-badge">{providerLabel}</span>
               </div>
-              <button type="button" className="btn-secondary" onClick={handleCopy}>
-                {copied ? 'Copied!' : 'Copy Output'}
-              </button>
+              <div className="response-actions">
+                {resultType === 'generate-tests' && (response.tests || []).length > 0 && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={handleDownloadTests}
+                  >
+                    Download Tests
+                  </button>
+                )}
+                <button type="button" className="btn-secondary" onClick={handleCopy}>
+                  {copied ? 'Copied!' : 'Copy Output'}
+                </button>
+              </div>
             </div>
 
             {resultType === 'explain' && (
