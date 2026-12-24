@@ -3,6 +3,9 @@
 All tests run deterministically without external credentials or network access.
 """
 
+import json
+
+import pytest
 from fastapi.testclient import TestClient
 
 from app import app
@@ -16,6 +19,7 @@ def test_root_endpoint():
     data = response.json()
     assert data["status"] == "running"
     assert "endpoints" in data
+    assert data["endpoints"]["refactor"] == "/api/ai/refactor"
     assert "program" not in data
 
 
@@ -107,3 +111,104 @@ def test_debug_javascript_loose_equality():
     assert response.status_code == 200
     data = response.json()
     assert data["count"] >= 2
+
+
+def test_refactor_python_locally(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    code = "def add(a, b):\n    return a + b"
+
+    response = client.post(
+        "/api/ai/refactor",
+        json={"code": code, "language": "python"},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert any("type hints" in item for item in data["suggestions"])
+    assert data["refactored_code"] is None
+    assert data["metadata"]["provider"] == "local-analyzer"
+    assert data["metadata"]["language"] == "python"
+    assert data["metadata"]["code_length"] == len(code)
+
+
+@pytest.mark.parametrize("language", ["javascript", "typescript"])
+def test_refactor_javascript_and_typescript(monkeypatch, language):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    response = client.post(
+        "/api/ai/refactor",
+        json={"code": "var result = 42;", "language": language},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert any("const" in item for item in data["suggestions"])
+    assert data["refactored_code"] is None
+    assert data["metadata"]["language"] == language
+
+
+@pytest.mark.parametrize("code", ["", "   ", "x" * 50001])
+def test_refactor_rejects_invalid_code(code):
+    response = client.post(
+        "/api/ai/refactor",
+        json={"code": code},
+    )
+    assert response.status_code == 422
+
+
+def test_refactor_with_llm_provider(monkeypatch):
+    rewritten = "def add(a: int, b: int) -> int:\n    return a + b"
+    result = json.dumps({
+        "suggestions": ["Add type annotations."],
+        "refactored_code": rewritten,
+    })
+
+    def mock_provider(prompt):
+        assert "def add(a, b)" in prompt
+        assert "Improve readability" in prompt
+        return result, None
+
+    monkeypatch.setattr("app._call_llm_provider", mock_provider)
+
+    response = client.post(
+        "/api/ai/refactor",
+        json={
+            "code": "def add(a, b):\n    return a + b",
+            "context": "Improve readability",
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["suggestions"] == ["Add type annotations."]
+    assert data["refactored_code"] == rewritten
+    assert data["metadata"]["provider"] == "openai-compatible"
+
+
+@pytest.mark.parametrize(
+    "result,error",
+    [
+        (None, "Provider unavailable"),
+        ("invalid JSON", None),
+        ("[]", None),
+        ('{"suggestions": "invalid"}', None),
+        ('{"suggestions": [], "refactored_code": ""}', None),
+    ],
+)
+def test_refactor_provider_fallback(monkeypatch, result, error):
+    monkeypatch.setattr(
+        "app._call_llm_provider",
+        lambda prompt: (result, error),
+    )
+
+    response = client.post(
+        "/api/ai/refactor",
+        json={"code": "def add(a, b):\n    return a + b"},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["suggestions"]
+    assert data["refactored_code"] is None
+    assert data["metadata"]["provider"] == "local-analyzer"
+    assert data["metadata"]["fallback"] is True

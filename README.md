@@ -132,9 +132,15 @@ Open `http://localhost:3000` to use DevFabric. The API runs at `http://127.0.0.1
 | `GET` | `/api/health` | Health and version information |
 | `POST` | `/api/ai/explain` | Explain code and return quality suggestions |
 | `POST` | `/api/ai/debug` | Report selected potential issues |
+| `POST` | `/api/ai/refactor` | Suggest refactorings and optionally return rewritten code |
 | `POST` | `/api/ai/generate-tests` | Generate test snippets |
 
 The API accepts Python, JavaScript, and TypeScript code. See `/docs` for request and response schemas.
+
+The refactoring endpoint returns local suggestions without an API key.
+When a configured LLM provider returns a valid response, it also includes
+`refactored_code`. Otherwise, this field is `null`. Review generated code
+before applying it.
 
 ## Optional backend environment variables
 
