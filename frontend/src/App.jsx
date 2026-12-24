@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import './App.css';
 
 const SAMPLE_SNIPPETS = {
@@ -80,7 +80,7 @@ function App() {
     setError('');
   };
 
-  const handleAnalyze = async () => {
+  const handleAnalyze = useCallback(async () => {
     if (!code.trim()) {
       setError('Please paste or load a code snippet before running DevFabric.');
       return;
@@ -134,7 +134,28 @@ function App() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [code, operation, language, context, selectedOp.endpoint]);
+
+    useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (
+        event.key === 'Enter' &&
+        (event.ctrlKey || event.metaKey)
+      ) {
+        event.preventDefault();
+
+        if (!loading) {
+          handleAnalyze();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [handleAnalyze, loading]);
 
   const getCopyText = () => {
     if (!response) return '';
