@@ -366,11 +366,11 @@ function App() {
                 </li>
                 <li>
                   <a
-                    href="https://github.com/deepikagandla7456/devfabric/blob/main/.github/CONTRIBUTING.md"
+                    href="https://github.com/deepikagandla7456/devfabric/blob/main/CONTRIBUTING.md"
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    Contributing
+                    Contributing Guide
                   </a>
                 </li>
                 <li>
@@ -379,7 +379,7 @@ function App() {
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    Report an issue
+                    GitHub Issues
                   </a>
                 </li>
               </ul>
@@ -390,12 +390,21 @@ function App() {
               <ul>
                 <li>
                   <a href="/docs" target="_blank" rel="noopener noreferrer">
-                    API documentation
+                    API Docs
                   </a>
                 </li>
                 <li>
                   <a href="/api/health" target="_blank" rel="noopener noreferrer">
-                    API health
+                    API Health
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/deepikagandla7456/devfabric/blob/main/LICENSE"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    MIT License
                   </a>
                 </li>
               </ul>
