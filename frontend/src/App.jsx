@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import './App.css';
 
 const SAMPLE_SNIPPETS = {
@@ -65,6 +65,16 @@ function App() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copiedBlockIndex, setCopiedBlockIndex] = useState(null);
+  const copyBlockTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyBlockTimerRef.current) {
+        clearTimeout(copyBlockTimerRef.current);
+      }
+    };
+  }, []);
 
   const selectedOp = OPERATIONS.find((op) => op.id === operation) || OPERATIONS[0];
 
@@ -73,6 +83,7 @@ function App() {
     setLanguage(nextLang);
     setResponse(null);
     setError('');
+    setCopiedBlockIndex(null);
   };
 
   const handleLoadSample = () => {
@@ -90,6 +101,11 @@ function App() {
     setError('');
     setResponse(null);
     setCopied(false);
+    setCopiedBlockIndex(null);
+    if (copyBlockTimerRef.current) {
+      clearTimeout(copyBlockTimerRef.current);
+      copyBlockTimerRef.current = null;
+    }
 
     const payload =
       operation === 'generate-tests'
@@ -154,6 +170,23 @@ function App() {
       await navigator.clipboard.writeText(text);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError('Could not copy output to clipboard in this browser context.');
+    }
+  };
+
+  const handleCopyBlock = async (testCode, index) => {
+    if (!testCode) return;
+    try {
+      await navigator.clipboard.writeText(testCode);
+      if (copyBlockTimerRef.current) {
+        clearTimeout(copyBlockTimerRef.current);
+      }
+      setCopiedBlockIndex(index);
+      copyBlockTimerRef.current = setTimeout(() => {
+        setCopiedBlockIndex(null);
+        copyBlockTimerRef.current = null;
+      }, 2000);
     } catch {
       setError('Could not copy output to clipboard in this browser context.');
     }
@@ -289,9 +322,21 @@ function App() {
                   for {response.language}.
                 </p>
                 {(response.tests || []).map((testCode, index) => (
-                  <pre className="output-block" key={index}>
-                    {testCode}
-                  </pre>
+                  <div className="test-block" key={index}>
+                    <button
+                      type="button"
+                      className={`btn-copy-block${copiedBlockIndex === index ? ' copied' : ''}`}
+                      onClick={() => handleCopyBlock(testCode, index)}
+                      aria-label={
+                        copiedBlockIndex === index
+                          ? `Copied test block ${index + 1}`
+                          : `Copy test block ${index + 1}`
+                      }
+                    >
+                      {copiedBlockIndex === index ? 'Copied' : 'Copy'}
+                    </button>
+                    <pre className="output-block">{testCode}</pre>
+                  </div>
                 ))}
               </>
             )}
