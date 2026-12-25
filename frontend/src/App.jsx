@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import './App.css';
+import { ToastContainer } from './components/Toast';
 
 const SAMPLE_SNIPPETS = {
   python: `def fetch_user_scores(users=[]):
@@ -65,6 +66,17 @@ function App() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [toasts, setToasts] = useState([]);
+  const nextToastId = useRef(1);
+
+  const dismissToast = useCallback((id) => {
+    setToasts((prev) => prev.filter((toast) => toast.id !== id));
+  }, []);
+
+  const showToast = useCallback((message, type = 'info', duration = 2500) => {
+    const id = nextToastId.current++;
+    setToasts((prev) => [...prev.slice(-3), { id, message, type, duration }]);
+  }, []);
 
   const selectedOp = OPERATIONS.find((op) => op.id === operation) || OPERATIONS[0];
 
@@ -78,11 +90,15 @@ function App() {
   const handleLoadSample = () => {
     setCode(SAMPLE_SNIPPETS[language] || SAMPLE_SNIPPETS.python);
     setError('');
+    const langLabel = language.charAt(0).toUpperCase() + language.slice(1);
+    showToast(`${langLabel} sample snippet loaded.`, 'info');
   };
 
   const handleAnalyze = async () => {
     if (!code.trim()) {
-      setError('Please paste or load a code snippet before running DevFabric.');
+      const msg = 'Please paste or load a code snippet before running DevFabric.';
+      setError(msg);
+      showToast(msg, 'error');
       return;
     }
 
@@ -127,10 +143,11 @@ function App() {
       setResultType(operation);
       setResponse(data);
     } catch (err) {
-      setError(
+      const msg =
         err.message ||
-          'Unable to reach the DevFabric API. Make sure the backend server is running.'
-      );
+        'Unable to reach the DevFabric API. Make sure the backend server is running.';
+      setError(msg);
+      showToast(msg, 'error');
     } finally {
       setLoading(false);
     }
@@ -154,8 +171,11 @@ function App() {
       await navigator.clipboard.writeText(text);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
+      showToast('Output copied to clipboard.', 'success');
     } catch {
-      setError('Could not copy output to clipboard in this browser context.');
+      const msg = 'Could not copy output to clipboard in this browser context.';
+      setError(msg);
+      showToast(msg, 'error');
     }
   };
 
@@ -407,6 +427,7 @@ function App() {
           </div>
         </div>
       </footer>
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }
