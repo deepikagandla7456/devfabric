@@ -32,6 +32,59 @@ export function getPendingTasks(tasks: Task[]): Task[] {
   console.log("Filtering pending tasks:", tasks.length);
   return tasks.filter((task) => !task.done);
 }`,
+  java: `import java.util.List;
+
+public class UserGreeting {
+    public static String greetUser(String name) {
+        if (name == "admin") {
+            System.out.println("Admin login detected");
+        }
+        try {
+            return "Hello, " + name.trim();
+        } catch (Exception e) {
+            return "Hello, Guest";
+        }
+    }
+}`,
+  cpp: `#include <iostream>
+#include <cstring>
+
+using namespace std;
+
+int* createScoreBuffer(const char* label) {
+    char buf[16];
+    strcpy(buf, label);
+    cout << "Buffer: " << buf << endl;
+    return new int[4];
+}`,
+  go: `package main
+
+import (
+\t"fmt"
+\t"strconv"
+)
+
+type User struct {
+\tName string
+}
+
+func parsePort(raw string) int {
+\tport, _ := strconv.Atoi(raw)
+\tif port <= 0 {
+\t\tpanic("invalid port")
+\t}
+\tfmt.Println("Using port:", port)
+\treturn port
+}`,
+};
+
+const TEST_FRAMEWORKS = {
+  python: 'pytest',
+  javascript: 'jest',
+  typescript: 'jest',
+  java: 'junit',
+  cpp: 'googletest',
+  go: 'testing',
 };
 
 const OPERATIONS = [
@@ -96,7 +149,7 @@ function App() {
         ? {
             code,
             language,
-            framework: language === 'python' ? 'pytest' : 'jest',
+            framework: TEST_FRAMEWORKS[language] || 'pytest',
           }
         : {
             code,
@@ -207,6 +260,9 @@ function App() {
                 <option value="python">Python</option>
                 <option value="javascript">JavaScript</option>
                 <option value="typescript">TypeScript</option>
+                <option value="java">Java</option>
+                <option value="cpp">C++</option>
+                <option value="go">Go</option>
               </select>
               <button type="button" className="btn-secondary" onClick={handleLoadSample}>
                 Load Sample

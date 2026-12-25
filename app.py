@@ -46,7 +46,10 @@ class CodeQuery(BaseModel):
     code: str = Field(..., description="Source code to analyze")
     query: str = Field("explain", description="What to do with the code")
     context: str = Field("", description="Optional project or task context")
-    language: str = Field("python", description="Programming language (python, javascript, typescript)")
+    language: str = Field(
+        "python",
+        description="Programming language (python, javascript, typescript, java, cpp, go)",
+    )
 
     @field_validator("code")
     @classmethod
@@ -72,7 +75,10 @@ class TestGeneration(BaseModel):
 
     language: str = Field("python", description="Programming language")
     code: str = Field(..., description="Source code to generate tests for")
-    framework: str = Field("pytest", description="Testing framework (e.g. pytest, jest)")
+    framework: str = Field(
+        "pytest",
+        description="Testing framework (e.g. pytest, jest, junit, googletest, testing)",
+    )
 
     @field_validator("code")
     @classmethod
@@ -407,6 +413,149 @@ def _explain_python_locally(code: str, query: str, context: str) -> tuple[str, l
     return "\n".join(parts), suggestions
 
 
+def _normalize_language(language: str) -> str:
+    """Normalize language identifiers (e.g. c++ -> cpp)."""
+    normalized = (language or "python").strip().lower()
+    if normalized == "c++":
+        return "cpp"
+    return normalized
+
+
+def _extract_java_symbols(code: str) -> tuple[list[str], list[str], list[str]]:
+    """Extract imports, classes/interfaces/enums, and method names from Java code."""
+    imports = re.findall(r"^\s*import\s+([\w.*]+)\s*;", code, flags=re.MULTILINE)
+    classes = re.findall(r"\b(?:class|interface|record|enum)\s+(\w+)", code)
+    raw_methods = re.findall(
+        r"(?:public|private|protected|static|final|synchronized|abstract|\s)+"
+        r"[\w<>\[\]]+\s+(\w+)\s*\([^;{}]*\)\s*(?:throws\s+[\w,\s]+)?\{",
+        code,
+    )
+    control_keywords = {"if", "for", "while", "switch", "catch", "synchronized"}
+    methods = [m for m in raw_methods if m not in control_keywords and m not in classes]
+    return imports, classes, methods
+
+
+def _extract_cpp_symbols(code: str) -> tuple[list[str], list[str], list[str]]:
+    """Extract includes, classes/structs, and function names from C++ code."""
+    includes = re.findall(r'^\s*#include\s+([<"][^>"]+[>"])', code, flags=re.MULTILINE)
+    classes = re.findall(r"\b(?:class|struct)\s+(\w+)", code)
+    raw_funcs = re.findall(
+        r"^\s*(?:[\w:*&<>]+\s+)+(\w+)\s*\([^;{}]*\)\s*(?:const\s*)?(?:noexcept\s*)?\{",
+        code,
+        flags=re.MULTILINE,
+    )
+    control_keywords = {"if", "for", "while", "switch", "catch"}
+    funcs = [f for f in raw_funcs if f not in control_keywords]
+    return includes, classes, funcs
+
+
+def _extract_go_symbols(code: str) -> tuple[list[str], list[str], list[str]]:
+    """Extract imports, structs/interfaces, and function names from Go code."""
+    single_imports = re.findall(r'^\s*import\s+"([^"]+)"', code, flags=re.MULTILINE)
+    block_imports: list[str] = []
+    for block in re.findall(r"import\s*\((.*?)\)", code, flags=re.DOTALL):
+        block_imports.extend(re.findall(r'"([^"]+)"', block))
+    imports = [*single_imports, *block_imports]
+    types = re.findall(r"\btype\s+(\w+)\s+(?:struct|interface)\b", code)
+    funcs = re.findall(r"\bfunc\s+(?:\([^)]+\)\s*)?(\w+)\s*\(", code)
+    return imports, types, funcs
+
+
+def _format_heuristic_report(
+    language_label: str,
+    query: str,
+    context: str,
+    line_count: int,
+    import_count: int,
+    types: list[str],
+    funcs: list[str],
+    extra_sections: list[str] | None = None,
+) -> str:
+    """Format a consistent markdown analysis report for heuristic analyzers."""
+    parts = [
+        f"**Code Analysis Report (Local {language_label} Analyzer)**",
+        f"\n> Query: {query or 'Explain code'}",
+    ]
+    if context:
+        parts.append(f"> Context: {context}")
+
+    parts.append(
+        f"\n**Summary**\n"
+        f"- Lines of code: {line_count}\n"
+        f"- Imports detected: {import_count}\n"
+        f"- Classes/Types detected: {len(types)}\n"
+        f"- Functions/Methods detected: {len(funcs)}"
+    )
+    if types:
+        parts.append("\n**Classes / Types**\n" + "\n".join(f"- `{name}`" for name in types[:10]))
+    if funcs:
+        parts.append("\n**Functions / Methods**\n" + "\n".join(f"- `{name}()`" for name in funcs[:15]))
+    if extra_sections:
+        parts.extend(extra_sections)
+    return "\n".join(parts)
+
+
+def _explain_java_locally(code: str, query: str, context: str) -> tuple[str, list[str]]:
+    """Heuristic explanation for Java code."""
+    imports, classes, methods = _extract_java_symbols(code)
+    suggestions: list[str] = []
+    if "System.out.print" in code:
+        suggestions.append("Replace `System.out.print` calls with a logger (e.g., SLF4J or `java.util.logging`).")
+    if re.search(r'==\s*"|"\s*==', code):
+        suggestions.append("Use `.equals()` instead of `==` when comparing `String` values.")
+    if "catch (Exception" in code:
+        suggestions.append("Catch specific exception types rather than broad `Exception`.")
+    if not suggestions:
+        suggestions.append("Add Javadoc comments for public classes/methods and JUnit tests for edge cases.")
+
+    report = _format_heuristic_report(
+        "Java", query, context, len(code.splitlines()), len(imports), classes, methods
+    )
+    return report, suggestions
+
+
+def _explain_cpp_locally(code: str, query: str, context: str) -> tuple[str, list[str]]:
+    """Heuristic explanation for C++ code."""
+    includes, classes, funcs = _extract_cpp_symbols(code)
+    suggestions: list[str] = []
+    if re.search(r"using\s+namespace\s+std\s*;", code):
+        suggestions.append("Avoid `using namespace std;` in headers or large scopes; qualify with `std::`.")
+    if re.search(r"\bnew\s+\w+", code) and "delete" not in code:
+        suggestions.append("Prefer smart pointers (`std::unique_ptr` / `std::make_unique`) over raw `new`.")
+    if re.search(r"\b(gets|strcpy|strcat|sprintf)\s*\(", code):
+        suggestions.append("Replace unsafe C string functions with `std::string` or bounded alternatives.")
+    if not suggestions:
+        suggestions.append("Consider `const`-correctness and GoogleTest unit tests covering boundary cases.")
+
+    report = _format_heuristic_report(
+        "C++", query, context, len(code.splitlines()), len(includes), classes, funcs
+    )
+    return report, suggestions
+
+
+def _explain_go_locally(code: str, query: str, context: str) -> tuple[str, list[str]]:
+    """Heuristic explanation for Go code."""
+    imports, types, funcs = _extract_go_symbols(code)
+    extra: list[str] = []
+    if re.search(r"\bgo\s+\w+|\bchan\b|<-", code):
+        extra.append("\n**Concurrency Patterns**\n- Goroutines or channels detected.")
+
+    suggestions: list[str] = []
+    if "fmt.Print" in code:
+        suggestions.append("Consider using `log` or `log/slog` instead of `fmt.Print` for application logs.")
+    if re.search(r"\bpanic\s*\(", code):
+        suggestions.append("Return `error` values instead of calling `panic()` for recoverable failures.")
+    if re.search(r"_\s*=", code):
+        suggestions.append("Avoid discarding returned values with `_`; handle returned `error` values explicitly.")
+    if not suggestions:
+        suggestions.append("Add doc comments on exported symbols and table-driven `testing` unit tests.")
+
+    report = _format_heuristic_report(
+        "Go", query, context, len(code.splitlines()), len(imports), types, funcs, extra
+    )
+    return report, suggestions
+
+
 def _explain_generic_locally(code: str, query: str, context: str, language: str) -> tuple[str, list[str]]:
     """Heuristic explanation for JavaScript, TypeScript, or other languages."""
     lines = code.splitlines()
@@ -415,26 +564,13 @@ def _explain_generic_locally(code: str, query: str, context: str, language: str)
     classes = re.findall(r"\bclass\s+(\w+)", code)
     imports = re.findall(r"^\s*import\s+.+", code, flags=re.MULTILINE)
 
-    parts = [
-        f"**Code Analysis Report (Local {language.title()} Analyzer)**",
-        f"\n> Query: {query or 'Explain code'}",
-    ]
-    if context:
-        parts.append(f"> Context: {context}")
-
-    parts.append(
-        f"\n**Summary**\n"
-        f"- Lines of code: {len(lines)}\n"
-        f"- Imports detected: {len(imports)}\n"
-        f"- Classes detected: {len(classes)}\n"
-        f"- Functions detected: {len(func_names)}"
-    )
-    if classes:
-        parts.append("\n**Classes**\n" + "\n".join(f"- `{name}`" for name in classes[:10]))
-    if func_names:
-        parts.append("\n**Functions**\n" + "\n".join(f"- `{name}()`" for name in func_names[:15]))
+    extra: list[str] = []
     if "async " in code or "await " in code:
-        parts.append("\n**Async Patterns**\n- Asynchronous code (`async`/`await`) detected.")
+        extra.append("\n**Async Patterns**\n- Asynchronous code (`async`/`await`) detected.")
+
+    report = _format_heuristic_report(
+        language.title(), query, context, len(lines), len(imports), classes, func_names, extra
+    )
 
     suggestions: list[str] = []
     if "console.log(" in code:
@@ -446,7 +582,7 @@ def _explain_generic_locally(code: str, query: str, context: str, language: str)
     if not suggestions:
         suggestions.append("Consider adding unit tests and documenting edge cases for public functions.")
 
-    return "\n".join(parts), suggestions
+    return report, suggestions
 
 
 def analyze_snippet(
@@ -472,8 +608,15 @@ def analyze_snippet(
             {"provider": "openai-compatible", "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini")},
         )
 
+    language = _normalize_language(language)
     if language == "python":
         analysis, suggestions = _explain_python_locally(code, query, context)
+    elif language == "java":
+        analysis, suggestions = _explain_java_locally(code, query, context)
+    elif language == "cpp":
+        analysis, suggestions = _explain_cpp_locally(code, query, context)
+    elif language == "go":
+        analysis, suggestions = _explain_go_locally(code, query, context)
     else:
         analysis, suggestions = _explain_generic_locally(code, query, context, language)
 
@@ -502,6 +645,7 @@ def generate_test_cases(code: str, language: str, framework: str) -> tuple[list[
             "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
         }
 
+    language = _normalize_language(language)
     tests: list[str] = []
     if language == "python":
         try:
@@ -539,6 +683,59 @@ def generate_test_cases(code: str, language: str, framework: str) -> tuple[list[
                 f"# Cannot parse Python code due to syntax error on line {exc.lineno}: {exc.msg}\n"
                 "# Fix the syntax error and regenerate tests."
             )
+    elif language == "java":
+        _, classes, methods = _extract_java_symbols(code)
+        class_name = classes[0] if classes else "Sample"
+        for method in methods[:6]:
+            tests.append(
+                "import org.junit.jupiter.api.Test;\n"
+                "import static org.junit.jupiter.api.Assertions.*;\n\n"
+                f"class {class_name}Test {{\n"
+                "    @Test\n"
+                f"    void {method}_happyPath() {{\n"
+                f"        // TODO: Initialize {class_name} and call {method}(...)\n"
+                "        assertTrue(true);\n"
+                "    }\n\n"
+                "    @Test\n"
+                f"    void {method}_edgeCase() {{\n"
+                "        // TODO: Test null, empty, or boundary inputs\n"
+                "        assertTrue(true);\n"
+                "    }\n"
+                "}"
+            )
+    elif language == "cpp":
+        _, classes, funcs = _extract_cpp_symbols(code)
+        targets = funcs or classes
+        for name in targets[:6]:
+            suite_name = f"{name[:1].upper()}{name[1:]}Test"
+            tests.append(
+                "#include <gtest/gtest.h>\n\n"
+                f"TEST({suite_name}, HappyPath) {{\n"
+                f"    // TODO: Call {name}(...) and assert expected result\n"
+                "    EXPECT_TRUE(true);\n"
+                "}\n\n"
+                f"TEST({suite_name}, EdgeCase) {{\n"
+                "    // TODO: Test boundary, empty, or invalid inputs\n"
+                "    EXPECT_TRUE(true);\n"
+                "}"
+            )
+    elif language == "go":
+        _, types, funcs = _extract_go_symbols(code)
+        targets = funcs or types
+        for name in targets[:6]:
+            exported = f"{name[:1].upper()}{name[1:]}"
+            tests.append(
+                "package main\n\n"
+                'import "testing"\n\n'
+                f"func Test{exported}(t *testing.T) {{\n"
+                '\tt.Run("happy path", func(t *testing.T) {\n'
+                f"\t\t// TODO: Call {name}(...) and verify expected output\n"
+                "\t})\n\n"
+                '\tt.Run("edge case", func(t *testing.T) {\n'
+                "\t\t// TODO: Test zero values, empty inputs, or error paths\n"
+                "\t})\n"
+                "}"
+            )
     else:
         funcs = re.findall(r"(?:function\s+(\w+)|const\s+(\w+)\s*=\s*(?:async\s*)?\()", code)
         names = [f[0] or f[1] for f in funcs if f[0] or f[1]]
@@ -575,6 +772,7 @@ def find_bugs(
     language: str = "python",
 ) -> tuple[list[DebugIssue], dict[str, Any]]:
     """Detect potential bugs, anti-patterns, and syntax errors."""
+    language = _normalize_language(language)
     details: list[DebugIssue] = []
 
     if language == "python":
@@ -653,6 +851,113 @@ def find_bugs(
                     suggestion="Check punctuation, matching brackets, colons, and indentation near this line.",
                 )
             )
+    elif language == "java":
+        for idx, line in enumerate(code.splitlines(), start=1):
+            if re.search(r'==\s*"|"\s*==|!=\s*"|"\s*!=', line):
+                details.append(
+                    DebugIssue(
+                        severity="warning",
+                        message="Comparing String with `==` or `!=` checks reference identity instead of value.",
+                        line=idx,
+                        suggestion="Use `.equals()` or `Objects.equals()` for String comparison.",
+                    )
+                )
+            if re.search(r"\bcatch\s*\(\s*Exception\b", line):
+                details.append(
+                    DebugIssue(
+                        severity="warning",
+                        message="Catching broad `Exception` can hide specific failure modes.",
+                        line=idx,
+                        suggestion="Catch more specific exception types and handle or log them explicitly.",
+                    )
+                )
+            if "System.out.print" in line:
+                details.append(
+                    DebugIssue(
+                        severity="info",
+                        message="Found `System.out.print` statement.",
+                        line=idx,
+                        suggestion="Use a structured logger (e.g., SLF4J or `java.util.logging`) in production.",
+                    )
+                )
+            if ".printStackTrace(" in line:
+                details.append(
+                    DebugIssue(
+                        severity="info",
+                        message="Found `printStackTrace()` call.",
+                        line=idx,
+                        suggestion="Log exceptions through a logger instead of printing directly to stderr.",
+                    )
+                )
+    elif language == "cpp":
+        has_delete = "delete" in code
+        for idx, line in enumerate(code.splitlines(), start=1):
+            if re.search(r"\busing\s+namespace\s+std\s*;", line):
+                details.append(
+                    DebugIssue(
+                        severity="warning",
+                        message="`using namespace std;` pollutes the namespace and can cause symbol collisions.",
+                        line=idx,
+                        suggestion="Qualify standard library symbols with `std::`.",
+                    )
+                )
+            if re.search(r"\bnew\s+\w+", line) and not has_delete:
+                details.append(
+                    DebugIssue(
+                        severity="warning",
+                        message="Raw `new` allocation without a matching `delete` risks memory leaks.",
+                        line=idx,
+                        suggestion="Prefer smart pointers (`std::unique_ptr` or `std::make_unique`).",
+                    )
+                )
+            unsafe_match = re.search(r"\b(gets|strcpy|strcat|sprintf)\s*\(", line)
+            if unsafe_match:
+                details.append(
+                    DebugIssue(
+                        severity="error",
+                        message=f"Unsafe C-style function `{unsafe_match.group(1)}()` can cause buffer overflows.",
+                        line=idx,
+                        suggestion="Use `std::string` or bounded alternatives like `snprintf`.",
+                    )
+                )
+            if re.search(r"\b(std::cout|printf)\b", line):
+                details.append(
+                    DebugIssue(
+                        severity="info",
+                        message="Found console output statement.",
+                        line=idx,
+                        suggestion="Remove debug output or route through a logger in production.",
+                    )
+                )
+    elif language == "go":
+        for idx, line in enumerate(code.splitlines(), start=1):
+            if re.search(r"(?:^|[,;\s])_\s*:?=", line):
+                details.append(
+                    DebugIssue(
+                        severity="warning",
+                        message="Blank identifier `_` discards a return value (possibly an `error`).",
+                        line=idx,
+                        suggestion="Capture and check returned errors with `if err != nil`.",
+                    )
+                )
+            if re.search(r"\bpanic\s*\(", line):
+                details.append(
+                    DebugIssue(
+                        severity="warning",
+                        message="Using `panic()` terminates normal execution on recoverable errors.",
+                        line=idx,
+                        suggestion="Return an `error` value and let the caller handle it.",
+                    )
+                )
+            if "fmt.Print" in line:
+                details.append(
+                    DebugIssue(
+                        severity="info",
+                        message="Found `fmt.Print` statement.",
+                        line=idx,
+                        suggestion="Use `log` or `log/slog` for structured logging.",
+                    )
+                )
     else:
         for idx, line in enumerate(code.splitlines(), start=1):
             if re.search(r"(?<![=!])==(?!=)", line):
