@@ -242,8 +242,16 @@ function App() {
               className="btn-primary"
               onClick={handleAnalyze}
               disabled={loading}
+              aria-busy={loading}
             >
-              {loading ? 'Analyzing...' : `Run ${selectedOp.label}`}
+              {loading ? (
+                <span className="btn-loading">
+                  <span className="spinner" aria-hidden="true" />
+                  <span>Analyzing...</span>
+                </span>
+              ) : (
+                `Run ${selectedOp.label}`
+              )}
             </button>
           </div>
         </section>
@@ -252,6 +260,28 @@ function App() {
           <div className="alert-error" role="alert">
             <strong>Error:</strong> {error}
           </div>
+        )}
+
+        {loading && (
+          <section
+            className="card response skeleton-card"
+            aria-busy="true"
+            aria-label="Loading analysis result"
+          >
+            <div className="card-header">
+              <div className="response-title">
+                <div className="skeleton skeleton-title" />
+                <div className="skeleton skeleton-badge" />
+              </div>
+              <div className="skeleton skeleton-btn" />
+            </div>
+            <div className="skeleton-body">
+              <div className="skeleton skeleton-line skeleton-line-full" />
+              <div className="skeleton skeleton-line skeleton-line-long" />
+              <div className="skeleton skeleton-line skeleton-line-medium" />
+              <div className="skeleton skeleton-line skeleton-line-short" />
+            </div>
+          </section>
         )}
 
         {response && (
