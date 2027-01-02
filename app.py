@@ -32,6 +32,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from backend import providers
 from backend.analyzer import RuleRegistry, default_registry
 from backend.analyzer.custom_rules_api import create_custom_rules_router
+from backend.analyzer.quality_score_api import create_quality_score_router
 from backend.auth import is_auth_enabled, require_api_key
 from backend.compliance_api import create_compliance_router
 from backend.jobs import (
@@ -917,6 +918,13 @@ app.include_router(
         max_files=MAX_PROJECT_FILES,
         max_file_length=MAX_PROJECT_FILE_LENGTH,
         max_total_length=MAX_PROJECT_TOTAL_LENGTH,
+        dependencies=ANALYSIS_DEPENDENCIES,
+    )
+)
+
+app.include_router(
+    create_quality_score_router(
+        max_code_length=MAX_CODE_LENGTH,
         dependencies=ANALYSIS_DEPENDENCIES,
     )
 )
