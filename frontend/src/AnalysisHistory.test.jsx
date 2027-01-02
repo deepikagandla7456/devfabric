@@ -1,3 +1,4 @@
+import { withHealthResponse } from './testUtils/withHealthResponse';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
@@ -25,13 +26,13 @@ afterEach(() => {
 });
 
 function button(text) {
-  return [...host.querySelectorAll('button')].find(el => el.textContent.includes(text));
+  return [...host.querySelectorAll('button, label.op-card')].find(el => el.textContent.includes(text));
 }
 
 test('saves, reopens and clears analyses across mounts', async () => {
-  global.fetch = jest.fn().mockResolvedValue({
+  global.fetch = withHealthResponse(jest.fn().mockResolvedValue({
     ok: true, json: async () => ({ analysis: 'Saved result', suggestions: [] }),
-  });
+  }));
   const code = host.querySelector('textarea').value;
   await act(async () => button('Run Explain Code').click());
   expect(readHistory()).toHaveLength(1);

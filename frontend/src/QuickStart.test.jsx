@@ -26,7 +26,7 @@ function renderGuide() {
 }
 
 function clickButton(label) {
-  const button = [...host.querySelectorAll('button')].find(el => el.textContent === label);
+  const button = [...host.querySelectorAll('button, label.op-card')].find(el => el.textContent === label);
   act(() => button.click());
 }
 

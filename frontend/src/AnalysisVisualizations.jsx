@@ -18,7 +18,7 @@ function CallTreeNode({ node, depth = 0 }) {
         {hasChildren ? (
           <button
             type="button"
-            className="call-tree-toggle"
+            className="call-tree-toggle transition-interactive"
             onClick={() => setExpanded((prev) => !prev)}
             aria-expanded={expanded}
             aria-label={`${expanded ? 'Collapse' : 'Expand'} ${node.name}`}
@@ -201,7 +201,7 @@ export default function AnalysisVisualizations({ code, language = 'python', resp
               type="button"
               role="tab"
               aria-selected={activeTab === tab.id}
-              className={`viz-tab ${activeTab === tab.id ? 'active' : ''}`}
+              className={`viz-tab ${activeTab === tab.id ? 'active' : ''} transition-interactive`}
               onClick={() => setActiveTab(tab.id)}
             >
               {tab.label}
@@ -221,7 +221,7 @@ export default function AnalysisVisualizations({ code, language = 'python', resp
                     type="button"
                     className={`flame-frame cat-${frame.category} ${
                       activeFrame?.id === frame.id ? 'selected' : ''
-                    }`}
+                    } transition-interactive`}
                     style={{
                       left: `${frame.startPct}%`,
                       width: `${Math.max(frame.widthPct, 1)}%`,
