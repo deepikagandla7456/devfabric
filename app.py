@@ -33,6 +33,7 @@ from backend import providers
 from backend.analyzer import RuleRegistry, default_registry
 from backend.analyzer.custom_rules_api import create_custom_rules_router
 from backend.auth import is_auth_enabled, require_api_key
+from backend.batch_api import create_batch_router
 from backend.compliance_api import create_compliance_router
 from backend.jobs import (
     JobCapacityError,
@@ -917,6 +918,20 @@ app.include_router(
         max_files=MAX_PROJECT_FILES,
         max_file_length=MAX_PROJECT_FILE_LENGTH,
         max_total_length=MAX_PROJECT_TOTAL_LENGTH,
+        dependencies=ANALYSIS_DEPENDENCIES,
+    )
+)
+
+app.include_router(
+    create_batch_router(
+        max_files=MAX_PROJECT_FILES,
+        max_file_length=MAX_PROJECT_FILE_LENGTH,
+        max_total_length=MAX_PROJECT_TOTAL_LENGTH,
+        supported_languages=SUPPORTED_LANGUAGES,
+        normalize_path=_normalize_project_path,
+        explain_fn=lambda **kwargs: analyze_snippet(**kwargs),
+        debug_fn=lambda *args: find_bugs(*args),
+        generate_tests_fn=lambda *args: generate_test_cases(*args),
         dependencies=ANALYSIS_DEPENDENCIES,
     )
 )
