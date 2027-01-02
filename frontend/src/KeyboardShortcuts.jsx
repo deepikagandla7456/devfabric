@@ -35,7 +35,7 @@ export default function KeyboardShortcuts() {
 
   return (
     <>
-      <button type="button" className="shortcut-help-button" onClick={() => dialog.current?.showModal()}>
+      <button type="button" className="shortcut-help-button transition-interactive" onClick={() => dialog.current?.showModal()}>
         Keyboard shortcuts <ShortcutBadge>?</ShortcutBadge>
       </button>
       <dialog ref={dialog} className="shortcut-dialog" aria-labelledby="shortcut-dialog-title">
@@ -45,7 +45,7 @@ export default function KeyboardShortcuts() {
           <div><dt>Open shortcut help</dt><dd><ShortcutBadge>?</ShortcutBadge></dd></div>
           <div><dt>Close this dialog</dt><dd><ShortcutBadge>Esc</ShortcutBadge></dd></div>
         </dl>
-        <button type="button" className="btn-secondary" onClick={() => dialog.current?.close()}>Close</button>
+        <button type="button" className="btn-secondary transition-interactive" onClick={() => dialog.current?.close()}>Close</button>
       </dialog>
     </>
   );
