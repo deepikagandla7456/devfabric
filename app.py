@@ -34,6 +34,8 @@ from backend.analyzer import RuleRegistry, default_registry
 from backend.analyzer.custom_rules_api import create_custom_rules_router
 from backend.auth import is_auth_enabled, require_api_key
 from backend.compliance_api import create_compliance_router
+from backend.notifications import notification_manager
+from backend.notifications_api import create_notifications_router
 from backend.jobs import (
     JobCapacityError,
     JobExpiredError,
@@ -709,6 +711,13 @@ def _build_debug_result(query: CodeQuery) -> dict[str, Any]:
     metadata["code_length"] = len(query.code)
     if query.disabled_rules:
         metadata["disabled_rules"] = query.disabled_rules
+    deliveries = notification_manager.notify_findings(
+        source="debug",
+        language=language,
+        findings=[item.model_dump() for item in details],
+    )
+    if deliveries:
+        metadata["notifications"] = [d.to_dict() for d in deliveries]
     return {
         "issues": issues,
         "details": [item.model_dump() for item in details],
@@ -921,6 +930,12 @@ app.include_router(
     )
 )
 
+app.include_router(
+    create_notifications_router(
+        dependencies=ANALYSIS_DEPENDENCIES,
+    )
+)
+
 
 @app.post("/api/ai/analyze-project", response_model=ProjectAnalysisResponse, dependencies=ANALYSIS_DEPENDENCIES)
 async def analyze_project_endpoint(request: ProjectAnalysisRequest):
@@ -928,6 +943,13 @@ async def analyze_project_endpoint(request: ProjectAnalysisRequest):
     try:
         summaries, findings, metadata = analyze_project(request.files, request.query, request.context)
         metadata["query_type"] = request.query
+        deliveries = notification_manager.notify_findings(
+            source="analyze-project",
+            language="multi",
+            findings=[item.model_dump() for item in findings],
+        )
+        if deliveries:
+            metadata["notifications"] = [d.to_dict() for d in deliveries]
 
         return ProjectAnalysisResponse(
             files=summaries,
