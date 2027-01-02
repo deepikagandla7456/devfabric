@@ -41,6 +41,8 @@ Every rule is an immutable `AnalyzerRule`:
 
 No changes to FastAPI routes are needed.
 
+To write a check without Python, see [Custom analysis rules](custom-rules.md).
+
 ## Selective Composition
 
 Use `RuleRegistry.compose(...)` or pass `rule_ids` / `exclude_rule_ids` to `run()` or `find_bugs()` to run a subset of rules:

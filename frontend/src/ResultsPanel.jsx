@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
+import AnalysisVisualizations from './AnalysisVisualizations';
 
-export default function ResultsPanel({ response, resultType, onError }) {
+export default function ResultsPanel({ response, resultType, code = '', language = 'python', onError }) {
   const [copied, setCopied] = useState(false);
 
   const getCopyText = () => {
@@ -98,6 +99,7 @@ export default function ResultsPanel({ response, resultType, onError }) {
           )}
         </>
       )}
+      <AnalysisVisualizations code={code} language={language} response={response} />
     </section>
   );
 }

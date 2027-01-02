@@ -9,6 +9,7 @@ so the API works out-of-the-box without external credentials.
 from __future__ import annotations
 
 import ast
+import asyncio
 import json
 import logging
 import os
@@ -52,6 +53,7 @@ from backend.ts_analyzer import (
     generate_typescript_tests,
 )
 
+from backend.compliance_api import create_compliance_router
 from backend.jobs import (
     JobCapacityError,
     JobExpiredError,
@@ -65,6 +67,7 @@ from backend.jobs import (
 )
 
 from backend.analyzer import RuleRegistry, default_registry
+from backend.analyzer.custom_rules_api import create_custom_rules_router
 
 # Load local .env file if present (does not override existing env vars)
 load_dotenv()
@@ -623,6 +626,9 @@ async def root():
     endpoints = {
         "health": "/api/health",
         "capabilities": "/api/ai/capabilities",
+        "explain_stream": "/api/ai/explain/stream",
+        "debug_stream": "/api/ai/debug/stream",
+        "generate_tests_stream": "/api/ai/generate-tests/stream",
         **{op["key"]: op["endpoint"] for op in ANALYZER_OPERATIONS},
     }
     return {
@@ -964,6 +970,14 @@ async def debug_code(query: CodeQuery):
         raise HTTPException(status_code=500, detail=f"Debugging analysis failed: {exc}") from exc
 
 
+app.include_router(
+    create_custom_rules_router(
+        max_code_length=MAX_CODE_LENGTH,
+        dependencies=[Depends(enforce_rate_limit), Depends(require_api_key)],
+    )
+)
+
+
 @app.post("/api/jobs/analyze", response_model=JobResponse, status_code=202)
 async def submit_analysis_job(req: JobSubmitRequest):
     """Submit a long-running analysis as a tracked background job."""
@@ -1009,6 +1023,19 @@ async def delete_analysis_job(job_id: str):
     if not job_manager.delete_job(job_id):
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
     return {"deleted": True, "job_id": job_id}
+
+
+app.include_router(
+    create_compliance_router(
+        normalize_path=_normalize_project_path,
+        max_files=MAX_PROJECT_FILES,
+        max_file_length=MAX_PROJECT_FILE_LENGTH,
+        max_total_length=MAX_PROJECT_TOTAL_LENGTH,
+        dependencies=[Depends(enforce_rate_limit), Depends(require_api_key)],
+    )
+)
+
+
 @app.post("/api/ai/analyze-project", response_model=ProjectAnalysisResponse)
 async def analyze_project_endpoint(request: ProjectAnalysisRequest):
     """Analyze a bounded set of related files, attributing findings per file."""
@@ -1213,6 +1240,9 @@ async def stream_explanation(query: CodeQuery):
                 metadata["fallback"] = True
                 metadata.update(failure.as_metadata())
                 analysis += "\n\n> Note: Provider streaming failed; fell back to the local static analyzer."
+            for line in analysis.splitlines(keepends=True):
+                yield _stream_event("delta", {"text": line})
+                await asyncio.sleep(0)
         metadata.update(query_type=query.query, language=query.language,
                         code_length=len(query.code), line_count=len(query.code.splitlines()))
         if query.disabled_rules:
@@ -1220,6 +1250,43 @@ async def stream_explanation(query: CodeQuery):
         yield _stream_event("result", AIResponse(analysis=analysis, suggestions=suggestions, metadata=metadata).model_dump())
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+@app.post("/api/ai/debug/stream")
+async def stream_debug(query: CodeQuery):
+    """Stream debugging findings in real time followed by a complete DebugResponse."""
+
+    async def events():
+        result = _build_debug_result(query)
+        for item in result.get("details", []):
+            item_data = item if isinstance(item, dict) else item.model_dump()
+            yield _stream_event("finding", item_data)
+            await asyncio.sleep(0)
+        yield _stream_event("result", DebugResponse(**result).model_dump())
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@app.post("/api/ai/generate-tests/stream")
+async def stream_generate_tests(test_req: TestGeneration):
+    """Stream generated test blocks in real time followed by a complete TestGenerationResponse."""
+
+    async def events():
+        result = _build_test_generation_result(test_req)
+        for idx, snippet in enumerate(result.get("tests", [])):
+            yield _stream_event("test", {"index": idx, "code": snippet})
+            await asyncio.sleep(0)
+        yield _stream_event("result", TestGenerationResponse(**result).model_dump())
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 def _call_llm_provider(prompt: str) -> tuple[Optional[str], Optional[ProviderError]]:

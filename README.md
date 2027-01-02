@@ -264,6 +264,7 @@ Press **Ctrl+C** in each terminal to stop its service independently.
 | `POST` | `/api/ai/explain` | Explain code and return quality suggestions |
 | `POST` | `/api/ai/explain/stream` | Stream explanation text as server-sent events |
 | `POST` | `/api/ai/debug` | Report selected potential issues |
+| `POST` | `/api/ai/custom-rules` | Check code with your own rules, written in JSON ([guide](docs/custom-rules.md)) |
 | `POST` | `/api/ai/refactor` | Suggest refactorings and optionally return rewritten code |
 | `POST` | `/api/ai/generate-tests` | Generate test snippets |
 | `POST` | `/api/ai/docstring` | Generate Python docstrings and JSDoc comments |
@@ -296,6 +297,7 @@ may not recognize complex signatures or destructured parameters.
 | `GET` | `/api/jobs` | List tracked background jobs and resource bounds |
 | `GET` | `/api/jobs/{job_id}` | Retrieve job progress, status, and terminal result or error |
 | `DELETE` | `/api/jobs/{job_id}` | Cancel a queued job or delete a tracked job record |
+| `POST` | `/api/ai/compliance` | Check files against OWASP Top 10, PCI DSS and your own policy ([guide](docs/compliance.md)) |
 | `POST` | `/api/ai/analyze-project` | Analyze related files together, attributing findings per file |
 
 The API accepts Python, JavaScript, and TypeScript code. See `/docs` for request and response schemas.

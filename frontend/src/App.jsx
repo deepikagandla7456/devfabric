@@ -635,16 +635,23 @@ function App() {
       }
 
       const res = await fetch(selectedOp.endpoint, {
-      const useStream = streaming && operation === 'explain';
+      const useStream = Boolean(streaming);
       setStreamActive(useStream);
-      const res = await fetch(useStream ? '/api/ai/explain/stream' : opConfig.endpoint, {
+      const streamEndpoints = {
+        explain: '/api/ai/explain/stream',
+        debug: '/api/ai/debug/stream',
+        'generate-tests': '/api/ai/generate-tests/stream',
+      };
+      const targetEndpoint = useStream
+        ? streamEndpoints[operation] || opConfig.endpoint
+        : opConfig.endpoint;
+      const res = await fetch(targetEndpoint, {
         method: 'POST',
         headers,
         body: JSON.stringify(payload),
         signal: controller.signal,
       });
 
-      const data = await res.json().catch(() => null);
       if (controller.signal.aborted || activeRequest.current !== controller) {
         return;
       }
@@ -652,15 +659,36 @@ function App() {
       if (res.ok && useStream) {
         let complete = false;
         let partial = '';
+        const streamedFindings = [];
+        const streamedTests = [];
         await readEventStream(res, (event, data) => {
           if (controller.signal.aborted || activeRequest.current !== controller) return;
           if (event === 'delta') {
             partial += data.text;
             setResultType('explain');
-            setResponse({ analysis: partial, suggestions: [], metadata: { provider: 'openai-compatible' } });
+            setResponse({ analysis: partial, suggestions: [], metadata: { provider: 'streaming' } });
+          } else if (event === 'finding') {
+            streamedFindings.push(data);
+            setResultType('debug');
+            setResponse({
+              issues: streamedFindings.map((item) => `[${String(item.severity || 'info').toUpperCase()}] ${item.message}`),
+              details: [...streamedFindings],
+              count: streamedFindings.length,
+              metadata: { provider: 'streaming' },
+            });
+          } else if (event === 'test') {
+            streamedTests.push(data.code);
+            setResultType('generate-tests');
+            setResponse({
+              tests: [...streamedTests],
+              count: streamedTests.length,
+              language,
+              framework,
+              metadata: { provider: 'streaming' },
+            });
           } else if (event === 'result') {
             complete = true;
-            setResultType('explain');
+            setResultType(operation);
             setResponse(data);
           }
         });
@@ -1195,7 +1223,7 @@ useEffect(() => {
           </p>
           <label className="live-analysis-option">
             <input type="checkbox" checked={streaming} onChange={e => setStreaming(e.target.checked)} />
-            Stream explanations
+            Stream results in real time
           </label>
 
           {operation !== 'generate-tests' && (
@@ -1464,7 +1492,13 @@ useEffect(() => {
           <>
             <ResultsBoundary>
             <Suspense fallback={<p className="card" role="status">Loading results...</p>}>
-              <ResultsPanel response={response} resultType={resultType} onError={setError} />
+              <ResultsPanel
+                response={response}
+                resultType={resultType}
+                code={submittedCode || code}
+                language={language}
+                onError={setError}
+              />
             </Suspense>
           </ResultsBoundary>
           <section className="card response shadow-md" aria-live="polite">
