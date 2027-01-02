@@ -299,6 +299,7 @@ may not recognize complex signatures or destructured parameters.
 | `DELETE` | `/api/jobs/{job_id}` | Cancel a queued job or delete a tracked job record |
 | `POST` | `/api/ai/compliance` | Check files against OWASP Top 10, PCI DSS and your own policy ([guide](docs/compliance.md)) |
 | `POST` | `/api/ai/analyze-project` | Analyze related files together, attributing findings per file |
+| `POST` | `/api/ai/project-graph` | Build cross-file dependency graph, detect cycles, and report coupling hotspots ([guide](docs/project-graph.md)) |
 
 The API accepts Python, JavaScript, and TypeScript code. See `/docs` for request and response schemas.
 
