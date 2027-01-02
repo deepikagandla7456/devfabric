@@ -24,7 +24,7 @@ from uuid import uuid4
 
 import httpx
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -54,6 +54,7 @@ from backend.js_parser import (
     tokenize,
 )
 from backend.rate_limit import enforce_rate_limit
+from backend.realtime_ide import RealtimeAnalysisRequest, RealtimeIdeSession
 from backend.ts_analyzer import (
     analyze_typescript_ast,
     debug_typescript,
@@ -1134,6 +1135,79 @@ async def stream_generate_tests(test_req: TestGeneration):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache"},
     )
+
+
+@app.websocket("/api/ws/ide-analyze")
+async def websocket_ide_analyze(websocket: WebSocket):
+    """Persistent WebSocket endpoint for low-latency real-time IDE analysis."""
+    await websocket.accept()
+
+    def _run_debug_fast(code: str, language: str) -> dict[str, Any]:
+        raw = _build_debug_result(
+            CodeQuery(code=code, query="debug", language=language, local_only=True)
+        )
+        details = [
+            item.model_dump() if hasattr(item, "model_dump") else dict(item)
+            for item in raw.get("details", [])
+        ]
+        return {"details": details}
+
+    def _run_explain_fast(code: str, language: str) -> dict[str, Any]:
+        return _build_explain_result(
+            CodeQuery(code=code, query="explain", language=language, local_only=True)
+        )
+
+    session = RealtimeIdeSession(
+        debug_runner=_run_debug_fast,
+        explain_runner=_run_explain_fast,
+    )
+
+    try:
+        while True:
+            raw_message = await websocket.receive_json()
+            if not isinstance(raw_message, dict):
+                await websocket.send_json(
+                    {"type": "error", "message": "Expected a JSON object payload."}
+                )
+                continue
+
+            if raw_message.get("type") == "cancel":
+                uri = str(raw_message.get("uri", "untitled"))
+                version = int(raw_message.get("version", 0))
+                session.register_version(uri, version)
+                await websocket.send_json(
+                    {
+                        "type": "cancelled",
+                        "request_id": raw_message.get("request_id", ""),
+                        "version": version,
+                        "uri": uri,
+                        "reason": "client_cancelled",
+                    }
+                )
+                continue
+
+            try:
+                req = RealtimeAnalysisRequest(**raw_message)
+            except Exception as exc:
+                await websocket.send_json(
+                    {
+                        "type": "error",
+                        "request_id": raw_message.get("request_id", ""),
+                        "message": f"Invalid analysis request: {exc}",
+                    }
+                )
+                continue
+
+            frames = await session.process_request(req)
+            for frame in frames:
+                await websocket.send_json(frame)
+    except WebSocketDisconnect:
+        return
+    except Exception as exc:
+        try:
+            await websocket.send_json({"type": "error", "message": str(exc)})
+        except Exception:
+            pass
 
 
 def _is_llm_configured() -> bool:

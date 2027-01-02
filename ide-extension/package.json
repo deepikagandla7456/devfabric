@@ -1,0 +1,47 @@
+{
+  "name": "devfabric-realtime-ide",
+  "displayName": "DevFabric Real-Time Analysis",
+  "description": "Low-latency real-time code diagnostics and analysis as you type.",
+  "version": "0.1.0",
+  "publisher": "devfabric",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Linters",
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:python",
+    "onLanguage:javascript",
+    "onLanguage:typescript"
+  ],
+  "main": "./src/extension.js",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "contributes": {
+    "configuration": {
+      "title": "DevFabric Real-Time Analysis",
+      "properties": {
+        "devfabric.serverUrl": {
+          "type": "string",
+          "default": "ws://127.0.0.1:8000/api/ws/ide-analyze",
+          "description": "WebSocket endpoint URL for the DevFabric real-time analysis server."
+        },
+        "devfabric.debounceMs": {
+          "type": "number",
+          "default": 50,
+          "minimum": 0,
+          "description": "Debounce interval in milliseconds before sending incremental document updates."
+        },
+        "devfabric.operation": {
+          "type": "string",
+          "enum": ["debug", "explain", "both"],
+          "default": "debug",
+          "description": "Analysis mode executed on document changes."
+        }
+      }
+    }
+  }
+}
