@@ -13,6 +13,7 @@ export default function MobileNavigation() {
   const toggleRef = useRef(null);
 
   useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return undefined;
     const desktop = window.matchMedia('(min-width: 768px)');
     const closeOnDesktop = () => {
       if (desktop.matches) setOpen(false);
