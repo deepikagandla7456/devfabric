@@ -54,6 +54,7 @@ from backend.js_parser import (
     tokenize,
 )
 from backend.rate_limit import enforce_rate_limit
+from backend.similarity_api import create_similarity_router
 from backend.ts_analyzer import (
     analyze_typescript_ast,
     debug_typescript,
@@ -913,6 +914,16 @@ app.include_router(
 
 app.include_router(
     create_compliance_router(
+        normalize_path=_normalize_project_path,
+        max_files=MAX_PROJECT_FILES,
+        max_file_length=MAX_PROJECT_FILE_LENGTH,
+        max_total_length=MAX_PROJECT_TOTAL_LENGTH,
+        dependencies=ANALYSIS_DEPENDENCIES,
+    )
+)
+
+app.include_router(
+    create_similarity_router(
         normalize_path=_normalize_project_path,
         max_files=MAX_PROJECT_FILES,
         max_file_length=MAX_PROJECT_FILE_LENGTH,

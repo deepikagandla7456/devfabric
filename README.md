@@ -268,6 +268,7 @@ Press **Ctrl+C** in each terminal to stop its service independently.
 | `POST` | `/api/ai/refactor` | Suggest refactorings and optionally return rewritten code |
 | `POST` | `/api/ai/generate-tests` | Generate test snippets |
 | `POST` | `/api/ai/docstring` | Generate Python docstrings and JSDoc comments |
+| `POST` | `/api/ai/similarity` | Find code that two or more repositories have in common ([guide](docs/code-similarity.md)) |
 
 The API accepts Python, JavaScript, and TypeScript code. See `/docs` for request and response schemas.
 
