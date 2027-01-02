@@ -252,3 +252,29 @@ def test_custom_provider_registration_and_unknown_provider(monkeypatch):
             get_model_provider()
     finally:
         _PROVIDER_REGISTRY.pop("custom-mock", None)
+
+
+def test_unconfigured_provider_uses_local_analyzer_without_network(monkeypatch):
+    """No provider key should mean local analysis, regardless of host settings."""
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("DEVFABRIC_PROVIDER", raising=False)
+
+    def fail_network(*args, **kwargs):
+        pytest.fail("Local analysis must not call the remote provider")
+
+    monkeypatch.setattr(httpx, "post", fail_network)
+
+    response = client.post(
+        "/api/ai/explain",
+        json={
+            "code": "def add(a, b):\n    return a + b\n",
+            "query": "explain",
+            "language": "python",
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["metadata"]["provider"] == "local-analyzer"
+    assert "add" in data["analysis"]
+    assert "provider_error" not in data["metadata"]
