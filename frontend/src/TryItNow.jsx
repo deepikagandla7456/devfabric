@@ -15,7 +15,7 @@ export default function TryItNow() {
           <li>Local analysis available</li>
         </ul>
       </div>
-      <a className="try-cta-button" href="#operations">Try it now <span aria-hidden="true">→</span></a>
+      <a className="try-cta-button transition-interactive interactive-link" href="#operations">Try it now <span aria-hidden="true">→</span></a>
     </section>
   );
 }
