@@ -68,6 +68,7 @@ from backend.jobs import (
 
 from backend.analyzer import RuleRegistry, default_registry
 from backend.analyzer.custom_rules_api import create_custom_rules_router
+from backend.similarity_api import create_similarity_router
 
 # Load local .env file if present (does not override existing env vars)
 load_dotenv()
@@ -1164,6 +1165,17 @@ def _explanation_prompt(code: str, query: str, context: str, language: str) -> s
 
 def _stream_event(event: str, data: Any) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+app.include_router(
+    create_similarity_router(
+        normalize_path=_normalize_project_path,
+        max_files=MAX_PROJECT_FILES,
+        max_file_length=MAX_PROJECT_FILE_LENGTH,
+        max_total_length=MAX_PROJECT_TOTAL_LENGTH,
+        dependencies=[Depends(enforce_rate_limit), Depends(require_api_key)],
+    )
+)
 
 
 @app.post("/api/ai/explain/stream")
