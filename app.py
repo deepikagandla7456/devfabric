@@ -44,6 +44,7 @@ from backend.js_parser import (
 from backend.auth import is_auth_enabled, require_api_key
 
 from backend.rate_limit import enforce_rate_limit
+from backend.scoring import ScoringRegistry
 
 from backend.providers import ProviderError, ProviderResponse, get_model_provider
 
@@ -288,6 +289,10 @@ class CodeQuery(BaseModel):
         default_factory=list,
         description="Optional list of local analysis rule identifiers to skip.",
     )
+    scoring_model: Optional[str] = Field(
+        None,
+        description="Optional custom scoring model ID to score the analysis result.",
+    )
 
     @field_validator("language")
     @classmethod
@@ -489,6 +494,10 @@ class ProjectAnalysisRequest(BaseModel):
     files: list[ProjectFile] = Field(..., description="Related source files to analyze together")
     query: str = Field("analyze", description="What to do with the project")
     context: str = Field("", description="Optional project or task context")
+    scoring_model: Optional[str] = Field(
+        None,
+        description="Optional custom scoring model ID to score project findings.",
+    )
 
     @field_validator("files")
     @classmethod
@@ -629,6 +638,8 @@ async def root():
         "explain_stream": "/api/ai/explain/stream",
         "debug_stream": "/api/ai/debug/stream",
         "generate_tests_stream": "/api/ai/generate-tests/stream",
+        "scoring_models": "/api/scoring/models",
+        "scoring_evaluate": "/api/scoring/evaluate",
         **{op["key"]: op["endpoint"] for op in ANALYZER_OPERATIONS},
     }
     return {
@@ -784,7 +795,16 @@ async def get_capabilities():
 async def explain_code(query: CodeQuery):
     """Explain code functionality and suggest code quality improvements."""
     try:
-        return AIResponse(**_build_explain_result(query))
+        result = _build_explain_result(query)
+        if query.scoring_model:
+            try:
+                result["metadata"]["score"] = scoring_registry.evaluate(
+                    model_id=query.scoring_model,
+                    suggestions=result.get("suggestions", []),
+                )
+            except KeyError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return AIResponse(**result)
         analysis, suggestions, metadata = analyze_snippet(
             code=query.code,
             query=query.query,
@@ -935,7 +955,16 @@ def generate_docstrings(request: DocstringRequest):
 async def debug_code(query: CodeQuery):
     """Analyze code for potential bugs, anti-patterns, and syntax errors."""
     try:
-        return DebugResponse(**_build_debug_result(query))
+        result = _build_debug_result(query)
+        if query.scoring_model:
+            try:
+                result["metadata"]["score"] = scoring_registry.evaluate(
+                    model_id=query.scoring_model,
+                    findings=result.get("details", []),
+                )
+            except KeyError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return DebugResponse(**result)
         language = query.language.lower()
         details, metadata = find_bugs(query.code, query.query, query.context, language, query.local_only)
         details, metadata = find_bugs(
@@ -1042,6 +1071,14 @@ async def analyze_project_endpoint(request: ProjectAnalysisRequest):
     try:
         summaries, findings, metadata = analyze_project(request.files, request.query, request.context)
         metadata["query_type"] = request.query
+        if request.scoring_model:
+            try:
+                metadata["score"] = scoring_registry.evaluate(
+                    model_id=request.scoring_model,
+                    findings=findings,
+                )
+            except KeyError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
 
         return ProjectAnalysisResponse(
             files=summaries,
@@ -1053,6 +1090,94 @@ async def analyze_project_endpoint(request: ProjectAnalysisRequest):
         raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Project analysis failed: {exc}") from exc
+
+
+# --- Custom Scoring Models ---
+scoring_registry = ScoringRegistry()
+
+
+class ScoringModelCreateRequest(BaseModel):
+    """Request payload for creating a custom scoring model."""
+
+    id: Optional[str] = Field(None, min_length=1, max_length=64)
+    name: str = Field(..., min_length=1, max_length=120)
+    description: str = Field("", max_length=500)
+    base_score: float = Field(100.0, gt=0.0)
+    min_score: float = Field(0.0)
+    pass_threshold: float = Field(70.0)
+    severity_weights: dict[str, float] = Field(
+        default_factory=lambda: {"error": 25.0, "warning": 10.0, "info": 2.0}
+    )
+    keyword_penalties: dict[str, float] = Field(default_factory=dict)
+    suggestion_penalty: float = Field(2.0, ge=0.0)
+
+
+class ScoringEvaluateRequest(BaseModel):
+    """Request payload to score findings/suggestions with a chosen model."""
+
+    model_id: str = Field("balanced", min_length=1)
+    findings: list[dict[str, Any]] = Field(default_factory=list)
+    suggestions: list[str] = Field(default_factory=list)
+
+
+@app.get("/api/scoring/models")
+async def list_scoring_models():
+    """List built-in and custom analysis scoring models."""
+    models = [m.to_dict() for m in scoring_registry.list_models()]
+    return {"models": models, "count": len(models)}
+
+
+@app.post("/api/scoring/models", status_code=201)
+async def create_scoring_model(payload: ScoringModelCreateRequest):
+    """Create a custom scoring model."""
+    try:
+        model = scoring_registry.create_model(
+            model_id=payload.id,
+            name=payload.name,
+            description=payload.description,
+            base_score=payload.base_score,
+            min_score=payload.min_score,
+            pass_threshold=payload.pass_threshold,
+            severity_weights=payload.severity_weights,
+            keyword_penalties=payload.keyword_penalties,
+            suggestion_penalty=payload.suggestion_penalty,
+        )
+        return model.to_dict()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/scoring/models/{model_id}")
+async def get_scoring_model(model_id: str):
+    """Retrieve a scoring model by ID."""
+    model = scoring_registry.get_model(model_id)
+    if model is None:
+        raise HTTPException(status_code=404, detail=f"Scoring model '{model_id}' not found.")
+    return model.to_dict()
+
+
+@app.delete("/api/scoring/models/{model_id}")
+async def delete_scoring_model(model_id: str):
+    """Delete a custom scoring model."""
+    try:
+        if not scoring_registry.delete_model(model_id):
+            raise HTTPException(status_code=404, detail=f"Scoring model '{model_id}' not found.")
+        return {"deleted": True, "id": model_id}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/scoring/evaluate")
+async def evaluate_scoring_model(payload: ScoringEvaluateRequest):
+    """Apply a scoring model to analysis findings and/or suggestions."""
+    try:
+        return scoring_registry.evaluate(
+            model_id=payload.model_id,
+            findings=payload.findings,
+            suggestions=payload.suggestions,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 # --- AI Provider Boundary ---
