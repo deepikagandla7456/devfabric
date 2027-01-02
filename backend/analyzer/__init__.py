@@ -1,5 +1,16 @@
 """Extensible analyzer rule registry package."""
 
+from backend.analyzer.ab_testing import (
+    ComparisonSummary,
+    Experiment,
+    ExperimentStore,
+    ExperimentSummary,
+    RuleVariantSpec,
+    SampleInput,
+    VariantMetrics,
+    assign_variant,
+    summarize_experiment,
+)
 from backend.analyzer.cache import (
     AnalysisCache,
     CacheEntry,
@@ -27,11 +38,20 @@ __all__ = [
     "BUILTIN_RULES",
     "CacheEntry",
     "CacheStats",
+    "ComparisonSummary",
+    "Experiment",
+    "ExperimentStore",
+    "ExperimentSummary",
     "Finding",
     "RuleCheck",
     "RuleRegistry",
+    "RuleVariantSpec",
+    "SampleInput",
     "Severity",
+    "VariantMetrics",
+    "assign_variant",
     "compute_content_hash",
     "create_default_registry",
     "default_registry",
+    "summarize_experiment",
 ]

@@ -265,6 +265,7 @@ Press **Ctrl+C** in each terminal to stop its service independently.
 | `POST` | `/api/ai/explain/stream` | Stream explanation text as server-sent events |
 | `POST` | `/api/ai/debug` | Report selected potential issues |
 | `POST` | `/api/ai/custom-rules` | Check code with your own rules, written in JSON ([guide](docs/custom-rules.md)) |
+| `POST` | `/api/ab-tests` | A/B test analysis rule sets and measure their effectiveness ([guide](docs/ab-testing.md)) |
 | `POST` | `/api/ai/refactor` | Suggest refactorings and optionally return rewritten code |
 | `POST` | `/api/ai/generate-tests` | Generate test snippets |
 | `POST` | `/api/ai/docstring` | Generate Python docstrings and JSDoc comments |
