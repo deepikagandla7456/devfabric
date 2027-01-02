@@ -1,0 +1,65 @@
+name: "DevFabric Code Analysis"
+description: "Run automated local DevFabric static analysis with SARIF, GitHub annotations, Markdown, or JSON output."
+
+inputs:
+  paths:
+    description: "Space-separated files or directories to scan"
+    required: false
+    default: "."
+  fail-on:
+    description: "Severity threshold for failing the step (error, warning, info, none)"
+    required: false
+    default: "error"
+  format:
+    description: "Output format (text, json, sarif, github, markdown)"
+    required: false
+    default: "github"
+  output:
+    description: "Optional report output file path"
+    required: false
+    default: ""
+  exclude-rules:
+    description: "Comma-separated rule IDs to ignore"
+    required: false
+    default: ""
+  python-version:
+    description: "Python version to use"
+    required: false
+    default: "3.12"
+
+outputs:
+  exit-code:
+    description: "Exit code returned by backend.ci_runner"
+    value: ${{ steps.analyze.outputs.exit-code }}
+  report-path:
+    description: "Path to written report file (if output was set)"
+    value: ${{ inputs.output }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install DevFabric dependencies
+      shell: bash
+      run: python -m pip install -r "${{ github.action_path }}/../../../requirements.txt"
+
+    - name: Run DevFabric CI analysis
+      id: analyze
+      shell: bash
+      run: |
+        set +e
+        CMD=(python -m backend.ci_runner --paths ${{ inputs.paths }} --fail-on "${{ inputs.fail-on }}" --format "${{ inputs.format }}")
+        if [ -n "${{ inputs.output }}" ]; then
+          CMD+=(--output "${{ inputs.output }}")
+        fi
+        if [ -n "${{ inputs.exclude-rules }}" ]; then
+          CMD+=(--exclude-rules "${{ inputs.exclude-rules }}")
+        fi
+        "${CMD[@]}"
+        CODE=$?
+        echo "exit-code=${CODE}" >> "$GITHUB_OUTPUT"
+        exit "$CODE"

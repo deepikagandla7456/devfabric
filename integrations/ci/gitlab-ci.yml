@@ -1,0 +1,21 @@
+# Reusable GitLab CI template for automated DevFabric code analysis.
+# Copy into your repository's .gitlab-ci.yml or include via `include:`.
+
+devfabric_analyze:
+  stage: test
+  image: python:3.12-slim
+  variables:
+    DEVFABRIC_PATHS: "."
+    DEVFABRIC_FAIL_ON: "error"
+    DEVFABRIC_EXCLUDE_RULES: ""
+  before_script:
+    - python -m pip install --no-cache-dir -r requirements.txt
+  script:
+    - python -m backend.ci_runner --paths $DEVFABRIC_PATHS --fail-on none --format markdown --output devfabric-report.md --exclude-rules "$DEVFABRIC_EXCLUDE_RULES"
+    - python -m backend.ci_runner --paths $DEVFABRIC_PATHS --fail-on "$DEVFABRIC_FAIL_ON" --format json --output devfabric-report.json --exclude-rules "$DEVFABRIC_EXCLUDE_RULES"
+  artifacts:
+    when: always
+    paths:
+      - devfabric-report.md
+      - devfabric-report.json
+    expire_in: 14 days

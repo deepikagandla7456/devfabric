@@ -1,0 +1,30 @@
+// Reusable declarative Jenkins pipeline template for DevFabric code analysis.
+pipeline {
+    agent any
+
+    environment {
+        DEVFABRIC_PATHS = '.'
+        DEVFABRIC_FAIL_ON = 'error'
+    }
+
+    stages {
+        stage('Setup') {
+            steps {
+                sh 'python3 -m pip install --no-cache-dir -r requirements.txt'
+            }
+        }
+
+        stage('DevFabric Analysis') {
+            steps {
+                sh "python3 -m backend.ci_runner --paths ${DEVFABRIC_PATHS} --fail-on none --format markdown --output devfabric-report.md"
+                sh "python3 -m backend.ci_runner --paths ${DEVFABRIC_PATHS} --fail-on ${DEVFABRIC_FAIL_ON} --format sarif --output devfabric-report.sarif"
+            }
+        }
+    }
+
+    post {
+        always {
+            archiveArtifacts artifacts: 'devfabric-report.*', allowEmptyArchive: true
+        }
+    }
+}
