@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import ast
-import re
 
 from backend.analyzer.registry import AnalysisContext, AnalyzerRule, Finding, RuleRegistry
+from backend.js_parser import tokenize
+from backend.ts_analyzer import analyze_typescript_ast
 
-_LOOSE_EQUALITY_RE = re.compile(r"(?<![=!])==(?!=)")
+_TYPESCRIPT = frozenset({"typescript", "tsx"})
+# `==` and friends mean something else in these, so the script rules skip them.
+_NOT_SCRIPT = frozenset({"python", "java", "cpp", "go"})
 
 
 def _check_python_syntax_error(ctx: AnalysisContext, rule: AnalyzerRule) -> list[Finding]:
@@ -127,43 +130,55 @@ def _check_python_none_comparison(ctx: AnalysisContext, rule: AnalyzerRule) -> l
     return findings
 
 
+def _script_operators(ctx: AnalysisContext) -> list[tuple[int, str]]:
+    """Lines and operators of loose comparisons, ignoring comments and strings."""
+    if ctx.language in _TYPESCRIPT:
+        return analyze_typescript_ast(ctx.code, language=ctx.language).loose_eq_issues
+    return [
+        (token.line, token.value)
+        for token in tokenize(ctx.code)
+        if token.kind == "punctuator" and token.value in ("==", "!=")
+    ]
+
+
+def _script_call_lines(ctx: AnalysisContext, *name: str) -> list[int]:
+    """Lines that call ``name`` (for example ``"console", "log"``), ignoring comments and strings."""
+    if ctx.language in _TYPESCRIPT:
+        summary = analyze_typescript_ast(ctx.code, language=ctx.language)
+        return summary.eval_lines if name == ("eval",) else summary.console_log_lines
+    tokens = [token for token in tokenize(ctx.code) if token.kind != "comment"]
+    wanted = [*".".join(name).replace(".", " . ").split(), "("]
+    return [
+        token.line
+        for idx, token in enumerate(tokens)
+        if token.kind == "identifier"
+        and [item.value for item in tokens[idx : idx + len(wanted)]] == wanted
+    ]
+
+
 def _check_generic_loose_equality(ctx: AnalysisContext, rule: AnalyzerRule) -> list[Finding]:
-    findings: list[Finding] = []
-    for idx, line in enumerate(ctx.lines, start=1):
-        if _LOOSE_EQUALITY_RE.search(line):
-            findings.append(
-                rule.finding(
-                    message="Loose equality `==` can cause unexpected type coercion.",
-                    line=idx,
-                )
-            )
-    return findings
+    return [
+        rule.finding(
+            message=f"Loose equality `{operator}` can cause unexpected type coercion.",
+            line=line,
+            suggestion=f"Prefer strict equality `{operator}=`.",
+        )
+        for line, operator in _script_operators(ctx)
+    ]
 
 
 def _check_generic_eval_call(ctx: AnalysisContext, rule: AnalyzerRule) -> list[Finding]:
-    findings: list[Finding] = []
-    for idx, line in enumerate(ctx.lines, start=1):
-        if "eval(" in line:
-            findings.append(
-                rule.finding(
-                    message="Use of `eval()` introduces security risks.",
-                    line=idx,
-                )
-            )
-    return findings
+    return [
+        rule.finding(message="Use of `eval()` introduces security risks.", line=line)
+        for line in _script_call_lines(ctx, "eval")
+    ]
 
 
 def _check_generic_console_log(ctx: AnalysisContext, rule: AnalyzerRule) -> list[Finding]:
-    findings: list[Finding] = []
-    for idx, line in enumerate(ctx.lines, start=1):
-        if "console.log(" in line:
-            findings.append(
-                rule.finding(
-                    message="Found `console.log()` statement.",
-                    line=idx,
-                )
-            )
-    return findings
+    return [
+        rule.finding(message="Found `console.log()` statement.", line=line)
+        for line in _script_call_lines(ctx, "console", "log")
+    ]
 
 
 BUILTIN_RULES: tuple[AnalyzerRule, ...] = (
@@ -233,9 +248,9 @@ BUILTIN_RULES: tuple[AnalyzerRule, ...] = (
     AnalyzerRule(
         rule_id="generic.loose-equality",
         name="Loose Equality Operator",
-        description="Flags `==` in non-Python languages where `===` is safer.",
+        description="Flags `==` and `!=` in JavaScript and TypeScript, where `===` and `!==` are safer.",
         languages=frozenset({"*"}),
-        excluded_languages=frozenset({"python"}),
+        excluded_languages=_NOT_SCRIPT,
         severity="warning",
         default_suggestion="Prefer strict equality `===`.",
         check=_check_generic_loose_equality,
@@ -243,9 +258,9 @@ BUILTIN_RULES: tuple[AnalyzerRule, ...] = (
     AnalyzerRule(
         rule_id="generic.eval-call",
         name="Dynamic eval() Call",
-        description="Flags `eval(` calls in non-Python languages.",
+        description="Flags `eval()` calls in JavaScript and TypeScript.",
         languages=frozenset({"*"}),
-        excluded_languages=frozenset({"python"}),
+        excluded_languages=_NOT_SCRIPT,
         severity="error",
         default_suggestion="Avoid dynamic code evaluation; use safe parsers or lookup tables.",
         check=_check_generic_eval_call,
@@ -253,9 +268,9 @@ BUILTIN_RULES: tuple[AnalyzerRule, ...] = (
     AnalyzerRule(
         rule_id="generic.console-log",
         name="Console Log Statement",
-        description="Flags `console.log(` calls in non-Python languages.",
+        description="Flags `console.log()` calls in JavaScript and TypeScript.",
         languages=frozenset({"*"}),
-        excluded_languages=frozenset({"python"}),
+        excluded_languages=_NOT_SCRIPT,
         severity="info",
         default_suggestion="Remove debug logging before committing or use a logger.",
         check=_check_generic_console_log,
