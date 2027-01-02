@@ -5,8 +5,6 @@ All tests run deterministically without external credentials or network access.
 
 from datetime import datetime, timedelta
 import json
-
-import pytest
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -654,7 +652,7 @@ export class Queue<T> {
     joined = "\n".join(data["tests"])
     assert "describe('fetchItem'" in joined
     assert "async () =>" in joined
-    assert "describe('Queue'" in joined
+    assert "describe('Queue.push'" in joined
     assert "describe('Config'" not in joined
     assert "describe('Handler'" not in joined
 
@@ -733,7 +731,7 @@ def test_explain_rejects_unsupported_language():
 def test_debug_rejects_unsupported_language():
     response = client.post(
         "/api/ai/debug",
-        json={"code": "def x(): pass", "query": "debug", "language": "go"},
+        json={"code": "def x(): pass", "query": "debug", "language": "ruby"},
     )
     assert response.status_code == 422
     data = response.json()

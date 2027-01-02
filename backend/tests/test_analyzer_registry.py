@@ -159,3 +159,36 @@ def test_debug_endpoint_preserves_findings_and_exposes_rule_id():
         "python.print-call",
         "python.none-comparison",
     }
+
+
+@pytest.mark.parametrize("language", ["java", "cpp", "go"])
+def test_script_rules_skip_languages_where_double_equals_is_normal(language):
+    details, _ = find_bugs("if (a == b) { eval(a); }\n", query="debug", context="", language=language)
+    assert details == []
+
+
+@pytest.mark.parametrize("language", ["javascript", "typescript"])
+def test_script_findings_are_reported_once_and_ignore_literals(language):
+    code = (
+        "// a == b, eval(a), console.log(a)\n"
+        "const text = 'a == b eval(a) console.log(a)';\n"
+        "if (a != b) {\n"
+        "  eval(a);\n"
+        "  console.log(a);\n"
+        "}\n"
+    )
+    details, _ = find_bugs(code, query="debug", context="", language=language)
+    assert [(item.rule_id, item.rule, item.line) for item in details] == [
+        ("generic.loose-equality", "loose-equality", 3),
+        ("generic.eval-call", "eval-exec", 4),
+        ("generic.console-log", "console-log", 5),
+    ]
+
+    details, _ = find_bugs(
+        code,
+        query="debug",
+        context="",
+        language=language,
+        disabled_rules=["loose-equality", "eval-exec", "console-log"],
+    )
+    assert details == []
