@@ -69,6 +69,7 @@ Many AI developer tools require paid subscriptions, mandatory cloud accounts, or
 - Local analysis that works without an LLM API key.
 - Optional OpenAI-compatible chat completions integration.
 - Backend tests and a GitHub Actions workflow for backend checks and frontend builds.
+- CI/CD integration runner (`python -m backend.ci_runner`) with GitHub Actions, GitLab CI, and Jenkins templates ([guide](docs/cicd-integration.md)).
 - Early Rust CLI and server scaffolding; these are not yet part of the main application workflow.
 
 ## Contributor opportunities
