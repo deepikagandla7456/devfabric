@@ -27,7 +27,7 @@ from uuid import uuid4
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi import FastAPI, HTTPException, Query
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -44,6 +44,7 @@ from backend.js_parser import (
 from backend.auth import is_auth_enabled, require_api_key
 
 from backend.rate_limit import enforce_rate_limit
+from backend.permissions import PermissionDeniedError, PermissionPolicy, PermissionStore
 
 from backend.providers import ProviderError, ProviderResponse, get_model_provider
 
@@ -288,6 +289,10 @@ class CodeQuery(BaseModel):
         default_factory=list,
         description="Optional list of local analysis rule identifiers to skip.",
     )
+    file_path: Optional[str] = Field(
+        None,
+        description="Optional file path used for code-level permission checks.",
+    )
 
     @field_validator("language")
     @classmethod
@@ -364,6 +369,10 @@ class TestGeneration(BaseModel):
         description="When true, skip any configured remote LLM provider and use only the local analyzer",
     )
     framework: str = Field("pytest", description="Testing framework (e.g. pytest, jest)")
+    file_path: Optional[str] = Field(
+        None,
+        description="Optional file path used for code-level permission checks.",
+    )
     local_only: bool = Field(False, description="Force local analyzer even if LLM provider is configured")
     framework: Optional[str] = Field(None, description="Testing framework (e.g. pytest, jest)")
 
@@ -629,6 +638,8 @@ async def root():
         "explain_stream": "/api/ai/explain/stream",
         "debug_stream": "/api/ai/debug/stream",
         "generate_tests_stream": "/api/ai/generate-tests/stream",
+        "permissions_policies": "/api/permissions/policies",
+        "permissions_check": "/api/permissions/check",
         **{op["key"]: op["endpoint"] for op in ANALYZER_OPERATIONS},
     }
     return {
@@ -781,10 +792,21 @@ async def get_capabilities():
 
 
 @app.post("/api/ai/explain", response_model=AIResponse)
-async def explain_code(query: CodeQuery):
+async def explain_code(
+    query: CodeQuery,
+    principal: Optional[str] = Header(None, alias="X-Principal"),
+):
     """Explain code functionality and suggest code quality improvements."""
     try:
-        return AIResponse(**_build_explain_result(query))
+        policy = permission_store.authorize(principal, operation="explain", path=query.file_path)
+        result = _build_explain_result(query)
+        if policy is not None and policy.redact_suggestions:
+            result["suggestions"] = []
+        if policy is not None:
+            result["metadata"]["permissions"] = {"principal": policy.principal}
+        return AIResponse(**result)
+    except PermissionDeniedError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
         analysis, suggestions, metadata = analyze_snippet(
             code=query.code,
             query=query.query,
@@ -847,10 +869,21 @@ def refactor_code(query: CodeQuery):
     response_model=TestGenerationResponse,
     dependencies=[Depends(require_api_key)],
 )
-async def generate_tests(test_req: TestGeneration):
+async def generate_tests(
+    test_req: TestGeneration,
+    principal: Optional[str] = Header(None, alias="X-Principal"),
+):
     """Generate unit test stubs and edge-case templates for submitted code."""
     try:
-        return TestGenerationResponse(**_build_test_generation_result(test_req))
+        policy = permission_store.authorize(
+            principal, operation="generate-tests", path=test_req.file_path
+        )
+        result = _build_test_generation_result(test_req)
+        if policy is not None:
+            result["metadata"]["permissions"] = {"principal": policy.principal}
+        return TestGenerationResponse(**result)
+    except PermissionDeniedError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
         language = test_req.language.lower()
         framework = test_req.framework.lower()
         tests, metadata = generate_test_cases(test_req.code, language, framework, test_req.local_only)
@@ -932,10 +965,31 @@ def generate_docstrings(request: DocstringRequest):
     response_model=DebugResponse,
     dependencies=[Depends(require_api_key)],
 )
-async def debug_code(query: CodeQuery):
+async def debug_code(
+    query: CodeQuery,
+    principal: Optional[str] = Header(None, alias="X-Principal"),
+):
     """Analyze code for potential bugs, anti-patterns, and syntax errors."""
     try:
-        return DebugResponse(**_build_debug_result(query))
+        policy = permission_store.authorize(principal, operation="debug", path=query.file_path)
+        result = _build_debug_result(query)
+        if policy is not None:
+            filtered_details, perm_meta = permission_store.filter_debug_details(
+                policy, result.get("details", [])
+            )
+            result["details"] = filtered_details
+            result["count"] = len(filtered_details)
+            result["issues"] = [
+                f"[{d['severity'].upper()}]"
+                + (f" (Line {d['line']})" if d.get("line") else "")
+                + f" {d['message']}"
+                + (f" — Suggestion: {d['suggestion']}" if d.get("suggestion") else "")
+                for d in filtered_details
+            ]
+            result["metadata"]["permissions"] = perm_meta
+        return DebugResponse(**result)
+    except PermissionDeniedError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
         language = query.language.lower()
         details, metadata = find_bugs(query.code, query.query, query.context, language, query.local_only)
         details, metadata = find_bugs(
@@ -1037,10 +1091,23 @@ app.include_router(
 
 
 @app.post("/api/ai/analyze-project", response_model=ProjectAnalysisResponse)
-async def analyze_project_endpoint(request: ProjectAnalysisRequest):
+async def analyze_project_endpoint(
+    request: ProjectAnalysisRequest,
+    principal: Optional[str] = Header(None, alias="X-Principal"),
+):
     """Analyze a bounded set of related files, attributing findings per file."""
     try:
+        policy = permission_store.authorize(principal, operation="analyze-project")
         summaries, findings, metadata = analyze_project(request.files, request.query, request.context)
+        if policy is not None:
+            summaries, findings, perm_meta = permission_store.filter_project_results(
+                policy, summaries, findings
+            )
+            metadata["permissions"] = perm_meta
+            if not summaries and request.files:
+                raise PermissionDeniedError(
+                    f"Principal '{policy.principal}' is denied access to all submitted files."
+                )
         metadata["query_type"] = request.query
 
         return ProjectAnalysisResponse(
@@ -1049,10 +1116,80 @@ async def analyze_project_endpoint(request: ProjectAnalysisRequest):
             count=len(findings),
             metadata=metadata,
         )
+    except PermissionDeniedError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except HTTPException:
         raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Project analysis failed: {exc}") from exc
+
+
+# --- Code-Level Permission Management ---
+permission_store = PermissionStore()
+
+
+class PermissionPolicyPayload(BaseModel):
+    """Granular permission policy definition for a principal."""
+
+    allow_paths: list[str] = Field(default_factory=lambda: ["*"])
+    deny_paths: list[str] = Field(default_factory=list)
+    allowed_operations: list[str] = Field(default_factory=lambda: ["*"])
+    allowed_severities: list[str] = Field(default_factory=lambda: ["info", "warning", "error"])
+    redact_suggestions: bool = Field(False)
+    redact_snippets: bool = Field(False)
+
+
+class PermissionCheckRequest(BaseModel):
+    """Request to evaluate a principal's permission for a path and operation."""
+
+    principal: Optional[str] = Field(None)
+    path: Optional[str] = Field(None)
+    operation: Optional[str] = Field(None)
+
+
+@app.get("/api/permissions/policies")
+async def list_permission_policies():
+    """List configured code-level permission policies."""
+    policies = [p.to_dict() for p in permission_store.list_policies()]
+    return {"policies": policies, "count": len(policies)}
+
+
+@app.put("/api/permissions/policies/{principal}")
+async def upsert_permission_policy(principal: str, payload: PermissionPolicyPayload):
+    """Create or update a granular permission policy for a principal."""
+    policy = PermissionPolicy.from_dict(principal, payload.model_dump())
+    permission_store.set_policy(policy)
+    return policy.to_dict()
+
+
+@app.delete("/api/permissions/policies/{principal}")
+async def delete_permission_policy(principal: str):
+    """Delete a principal's permission policy."""
+    if not permission_store.delete_policy(principal):
+        raise HTTPException(status_code=404, detail=f"Policy for '{principal}' not found.")
+    return {"deleted": True, "principal": principal}
+
+
+@app.post("/api/permissions/check")
+async def check_permission(payload: PermissionCheckRequest):
+    """Evaluate whether a principal is permitted to access a path/operation."""
+    try:
+        policy = permission_store.authorize(
+            payload.principal,
+            operation=payload.operation,
+            path=payload.path,
+        )
+        return {
+            "allowed": True,
+            "principal": policy.principal if policy else (payload.principal or "anonymous"),
+            "reason": "Permitted",
+        }
+    except PermissionDeniedError as exc:
+        return {
+            "allowed": False,
+            "principal": payload.principal or "default",
+            "reason": str(exc),
+        }
 
 
 # --- AI Provider Boundary ---
