@@ -132,3 +132,17 @@ def test_protected_mode_supports_single_api_key_env_var(monkeypatch):
         headers={"X-API-Key": "single-secret"},
     )
     assert res.status_code == 200
+
+
+def test_protected_mode_covers_every_analysis_route(monkeypatch):
+    monkeypatch.setenv("DEVFABRIC_API_KEYS", "secret-token")
+    public = {"/api/health", "/api/ai/capabilities"}
+    checked = 0
+    for path, methods in app.openapi()["paths"].items():
+        if not path.startswith("/api/") or path in public:
+            continue
+        for method in methods:
+            response = client.request(method, path.replace("{job_id}", "unknown"), json={})
+            assert response.status_code == 401, f"{method.upper()} {path} is not protected"
+            checked += 1
+    assert checked >= 14
