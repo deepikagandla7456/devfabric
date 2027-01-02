@@ -377,6 +377,7 @@ def explain_typescript(
     query: str,
     context: str,
     language: str = "typescript",
+    disabled_rules: set[str] | None = None,
 ) -> tuple[str, list[str]]:
     """Produce a structured AST-based explanation for TypeScript code."""
     lines = code.splitlines()
@@ -453,14 +454,19 @@ def explain_typescript(
     if not type_decls and not summary.classes and not summary.functions:
         parts.append("\n**Structure**\n- Script-level statements (no top-level declarations detected).")
 
+    disabled = disabled_rules or set()
     suggestions: list[str] = []
     if summary.any_lines:
         suggestions.append("Replace explicit `any` types with `unknown` or concrete interfaces for stronger type safety.")
-    if summary.console_log_lines:
+    if "console-log" not in disabled and summary.console_log_lines:
         suggestions.append("Remove leftover `console.log()` calls or replace with a structured logger.")
-    if summary.has_var:
+    if "var-declaration" not in disabled and summary.has_var:
         suggestions.append("Prefer `const` or `let` instead of `var` for block scoping.")
-    if not summary.has_try and (summary.has_fetch or summary.has_async):
+    if (
+        "missing-error-handling" not in disabled
+        and not summary.has_try
+        and (summary.has_fetch or summary.has_async)
+    ):
         suggestions.append("Wrap async/network calls in `try/catch` to handle runtime errors gracefully.")
     if not suggestions:
         suggestions.append("TypeScript structure looks clean! Consider adding unit tests covering edge cases.")
@@ -525,7 +531,10 @@ def generate_typescript_tests(
 
 
 def debug_typescript(code: str, language: str = "typescript") -> list[dict[str, Any]]:
-    """Detect syntax errors and AST-backed anti-patterns in TypeScript code."""
+    """Detect syntax errors and TypeScript-only anti-patterns.
+
+    Loose equality, `eval()` and `console.log()` are covered by the rule registry.
+    """
     summary = analyze_typescript_ast(code, language=language)
     issues: list[dict[str, Any]] = []
 
@@ -536,27 +545,6 @@ def debug_typescript(code: str, language: str = "typescript") -> list[dict[str, 
                 "message": err.message,
                 "line": err.line,
                 "suggestion": "Check brackets, colons, type annotations, and statement terminators near this line.",
-            }
-        )
-
-    for line, op in summary.loose_eq_issues:
-        strict_op = "===" if op == "==" else "!=="
-        issues.append(
-            {
-                "severity": "warning",
-                "message": f"Loose equality `{op}` can cause unexpected type coercion.",
-                "line": line,
-                "suggestion": f"Prefer strict equality `{strict_op}`.",
-            }
-        )
-
-    for line in summary.eval_lines:
-        issues.append(
-            {
-                "severity": "error",
-                "message": "Use of `eval()` introduces security risks.",
-                "line": line,
-                "suggestion": "Avoid dynamic code evaluation; use safe parsers or lookup tables.",
             }
         )
 
@@ -577,16 +565,6 @@ def debug_typescript(code: str, language: str = "typescript") -> list[dict[str, 
                 "message": "Empty `catch` block silently swallows runtime errors.",
                 "line": line,
                 "suggestion": "Log the error, rethrow it, or handle the failure explicitly.",
-            }
-        )
-
-    for line in summary.console_log_lines:
-        issues.append(
-            {
-                "severity": "info",
-                "message": "Found `console.log()` statement.",
-                "line": line,
-                "suggestion": "Remove debug logging before committing or use a logger.",
             }
         )
 
