@@ -68,6 +68,7 @@ from backend.jobs import (
 
 from backend.analyzer import RuleRegistry, default_registry
 from backend.analyzer.custom_rules_api import create_custom_rules_router
+from backend.analyzer.completion_api import create_completion_router
 
 # Load local .env file if present (does not override existing env vars)
 load_dotenv()
@@ -972,6 +973,13 @@ async def debug_code(query: CodeQuery):
 
 app.include_router(
     create_custom_rules_router(
+        max_code_length=MAX_CODE_LENGTH,
+        dependencies=[Depends(enforce_rate_limit), Depends(require_api_key)],
+    )
+)
+
+app.include_router(
+    create_completion_router(
         max_code_length=MAX_CODE_LENGTH,
         dependencies=[Depends(enforce_rate_limit), Depends(require_api_key)],
     )
