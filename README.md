@@ -266,6 +266,9 @@ Press **Ctrl+C** in each terminal to stop its service independently.
 | `POST` | `/api/ai/debug` | Report selected potential issues |
 | `POST` | `/api/ai/custom-rules` | Check code with your own rules, written in JSON ([guide](docs/custom-rules.md)) |
 | `POST` | `/api/ai/refactor` | Suggest refactorings and optionally return rewritten code |
+| `POST` | `/api/ai/refactor/propose` | Propose concrete, line-anchored refactoring patches and conflicts ([guide](docs/auto-refactoring.md)) |
+| `POST` | `/api/ai/refactor/apply` | Apply refactoring patches with conflict resolution and automatic rollback |
+| `POST` | `/api/ai/refactor/rollback` | Restore original code from a rollback snapshot |
 | `POST` | `/api/ai/generate-tests` | Generate test snippets |
 | `POST` | `/api/ai/docstring` | Generate Python docstrings and JSDoc comments |
 
