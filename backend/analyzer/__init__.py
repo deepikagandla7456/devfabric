@@ -6,6 +6,15 @@ from backend.analyzer.cache import (
     CacheStats,
     compute_content_hash,
 )
+from backend.analyzer.ml_feedback import (
+    FeedbackExample,
+    MLFeedbackLoop,
+    ModelMetrics,
+    OnlineLogisticModel,
+    ScoredFinding,
+    TrainingRun,
+    extract_finding_features,
+)
 from backend.analyzer.registry import (
     AnalysisContext,
     AnalyzerRule,
@@ -27,11 +36,18 @@ __all__ = [
     "BUILTIN_RULES",
     "CacheEntry",
     "CacheStats",
+    "FeedbackExample",
     "Finding",
+    "MLFeedbackLoop",
+    "ModelMetrics",
+    "OnlineLogisticModel",
     "RuleCheck",
     "RuleRegistry",
+    "ScoredFinding",
     "Severity",
+    "TrainingRun",
     "compute_content_hash",
     "create_default_registry",
     "default_registry",
+    "extract_finding_features",
 ]
