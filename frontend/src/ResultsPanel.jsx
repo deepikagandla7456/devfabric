@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import AnalysisVisualizations from './AnalysisVisualizations';
+import Collapsible from './Collapsible';
 
 export default function ResultsPanel({ response, resultType, code = '', language = 'python', onError }) {
   const [copied, setCopied] = useState(false);
@@ -47,7 +48,9 @@ export default function ResultsPanel({ response, resultType, code = '', language
 
       {resultType === 'explain' && (
         <>
-          <pre className="output-block">{response.analysis}</pre>
+          <Collapsible text={response.analysis} label="explanation">
+            <pre className="output-block">{response.analysis}</pre>
+          </Collapsible>
           {Array.isArray(response.suggestions) && response.suggestions.length > 0 && (
             <div className="suggestions">
               <h3>Code Quality Suggestions</h3>
@@ -68,9 +71,9 @@ export default function ResultsPanel({ response, resultType, code = '', language
             for {response.language}.
           </p>
           {(response.tests || []).map((testCode, index) => (
-            <pre className="output-block" key={index}>
-              {testCode}
-            </pre>
+            <Collapsible key={index} text={testCode} label={`test ${index + 1}`}>
+              <pre className="output-block">{testCode}</pre>
+            </Collapsible>
           ))}
         </>
       )}
