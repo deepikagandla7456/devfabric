@@ -6,6 +6,13 @@ from backend.analyzer.cache import (
     CacheStats,
     compute_content_hash,
 )
+from backend.analyzer.multimodal import (
+    CommitRecord,
+    CrossModalInsight,
+    MultiModalAnalysisReport,
+    MultiModalScores,
+    analyze_multimodal,
+)
 from backend.analyzer.registry import (
     AnalysisContext,
     AnalyzerRule,
@@ -27,10 +34,15 @@ __all__ = [
     "BUILTIN_RULES",
     "CacheEntry",
     "CacheStats",
+    "CommitRecord",
+    "CrossModalInsight",
     "Finding",
+    "MultiModalAnalysisReport",
+    "MultiModalScores",
     "RuleCheck",
     "RuleRegistry",
     "Severity",
+    "analyze_multimodal",
     "compute_content_hash",
     "create_default_registry",
     "default_registry",
