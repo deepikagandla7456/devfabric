@@ -204,8 +204,8 @@ fn print_help() {
     println!("  devfabric deploy");
     println!("\nFrom a source checkout, run 'cargo run --' in devfabric-cli/ instead of 'devfabric'.");
     println!("See 'devfabric config --help' for more config examples.");
-    println!("\nBeta Program: https://devfabric.ai/beta");
-    println!("Report Issues: https://github.com/devfabric/issues");
+    println!("\nProject: https://github.com/deepikagandla7456/devfabric");
+    println!("Report Issues: https://github.com/deepikagandla7456/devfabric/issues");
 }
 
 #[cfg(test)]
