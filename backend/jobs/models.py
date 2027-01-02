@@ -38,6 +38,11 @@ class JobSubmitRequest(BaseModel):
     query: str = Field("explain", description="What to do with the code (explain/debug)")
     context: str = Field("", description="Optional project or task context")
     framework: str = Field("pytest", description="Testing framework for generate-tests")
+    idempotency_key: Optional[str] = Field(
+        None,
+        max_length=128,
+        description="Optional idempotency key to deduplicate repeated submissions",
+    )
 
     @field_validator("code")
     @classmethod
@@ -63,6 +68,9 @@ class JobRecord(BaseModel):
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
     expires_at: datetime
+    worker_id: Optional[str] = None
+    attempt: int = 1
+    idempotency_key: Optional[str] = None
     result: Optional[dict[str, Any]] = None
     error: Optional[JobError] = None
 
@@ -85,6 +93,8 @@ class JobResponse(BaseModel):
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
     expires_at: datetime
+    worker_id: Optional[str] = None
+    attempt: int = 1
     result: Optional[dict[str, Any]] = None
     error: Optional[JobError] = None
 
@@ -103,6 +113,8 @@ class JobResponse(BaseModel):
             started_at=record.started_at,
             completed_at=record.completed_at,
             expires_at=record.expires_at,
+            worker_id=record.worker_id,
+            attempt=record.attempt,
             result=record.result,
             error=record.error,
         )

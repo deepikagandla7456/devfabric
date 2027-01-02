@@ -297,6 +297,10 @@ may not recognize complex signatures or destructured parameters.
 | `GET` | `/api/jobs` | List tracked background jobs and resource bounds |
 | `GET` | `/api/jobs/{job_id}` | Retrieve job progress, status, and terminal result or error |
 | `DELETE` | `/api/jobs/{job_id}` | Cancel a queued job or delete a tracked job record |
+| `GET` | `/api/distributed/status` | Inspect distributed worker pool capacity, load, and queue stats |
+| `POST` | `/api/distributed/workers/register` | Register a local or remote analysis worker node |
+| `POST` | `/api/distributed/workers/{worker_id}/heartbeat` | Send a worker node heartbeat and health update |
+| `DELETE` | `/api/distributed/workers/{worker_id}` | Deregister a worker node from the pool |
 | `POST` | `/api/ai/compliance` | Check files against OWASP Top 10, PCI DSS and your own policy ([guide](docs/compliance.md)) |
 | `POST` | `/api/ai/analyze-project` | Analyze related files together, attributing findings per file |
 
@@ -449,6 +453,10 @@ Locally generated snippets are templates, not guaranteed runnable tests. The exa
 | `DEVFABRIC_JOB_WORKERS` | `2` | Bounded worker thread pool size for background jobs |
 | `DEVFABRIC_JOB_TIMEOUT_SECONDS` | `60` | Per-job execution timeout before transitioning to `failed` |
 | `DEVFABRIC_JOB_EXECUTION_MODE` | `auto` | `auto` (`background` locally, `inline` on Vercel), `background`, or `inline` |
+| `DEVFABRIC_WORKER_NODES` | `1` | Number of local worker nodes registered in the distributed pool |
+| `DEVFABRIC_LB_STRATEGY` | `least_loaded` | Worker load-balancing strategy (`least_loaded` or `round_robin`) |
+| `DEVFABRIC_JOB_MAX_ATTEMPTS` | `1` | Maximum execution attempts (enables worker failover when `> 1`) |
+| `DEVFABRIC_WORKER_HEARTBEAT_TIMEOUT` | `30` | Seconds before a remote worker without heartbeats is marked unhealthy |
 
 Do not commit `.env` files or credentials.
 

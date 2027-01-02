@@ -24,7 +24,7 @@ from uuid import uuid4
 
 import httpx
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -43,6 +43,8 @@ from backend.jobs import (
     JobResponse,
     JobStatus,
     JobSubmitRequest,
+    WorkerHeartbeatRequest,
+    WorkerRegisterRequest,
     create_job_store,
 )
 from backend.js_parser import (
@@ -858,12 +860,17 @@ async def debug_code(query: CodeQuery):
 
 
 @app.post("/api/jobs/analyze", response_model=JobResponse, status_code=202, dependencies=ANALYSIS_DEPENDENCIES)
-async def submit_analysis_job(req: JobSubmitRequest):
+async def submit_analysis_job(
+    req: JobSubmitRequest,
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+):
     """Submit a long-running analysis as a tracked background job."""
     try:
         record = job_manager.submit(
             operation=req.operation,
             runner=lambda report_progress: _run_job_operation(req, report_progress),
+            idempotency_key=req.idempotency_key or idempotency_key,
+            request_payload=req.model_dump(mode="json"),
         )
         return JobResponse.from_record(record)
     except JobCapacityError as exc:
@@ -902,6 +909,45 @@ async def delete_analysis_job(job_id: str):
     if not job_manager.delete_job(job_id):
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
     return {"deleted": True, "job_id": job_id}
+
+
+@app.get("/api/distributed/status", dependencies=JOB_DEPENDENCIES)
+async def get_distributed_status():
+    """Return distributed worker pool, load-balancing, and queue statistics."""
+    return job_manager.cluster_stats()
+
+
+@app.post("/api/distributed/workers/register", status_code=201, dependencies=JOB_DEPENDENCIES)
+async def register_distributed_worker(req: WorkerRegisterRequest):
+    """Register or refresh a local or remote analysis worker node."""
+    node = job_manager.worker_pool.register_worker(
+        req.worker_id,
+        capacity=req.capacity,
+        address=req.address,
+        metadata=req.metadata,
+    )
+    return node.model_dump(mode="json")
+
+
+@app.post("/api/distributed/workers/{worker_id}/heartbeat", dependencies=JOB_DEPENDENCIES)
+async def heartbeat_distributed_worker(worker_id: str, req: WorkerHeartbeatRequest):
+    """Record a heartbeat from a registered worker node."""
+    node = job_manager.worker_pool.heartbeat(
+        worker_id,
+        healthy=req.healthy,
+        metadata=req.metadata,
+    )
+    if node is None:
+        raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found.")
+    return node.model_dump(mode="json")
+
+
+@app.delete("/api/distributed/workers/{worker_id}", dependencies=JOB_DEPENDENCIES)
+async def deregister_distributed_worker(worker_id: str):
+    """Deregister a worker node from the distributed pool."""
+    if not job_manager.worker_pool.deregister_worker(worker_id):
+        raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found.")
+    return {"deleted": True, "worker_id": worker_id}
 
 
 app.include_router(

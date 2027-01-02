@@ -1,5 +1,12 @@
 """Background job tracking package for DevFabric."""
 
+from backend.jobs.distributed import (
+    LoadBalancingStrategy,
+    WorkerHeartbeatRequest,
+    WorkerNode,
+    WorkerPool,
+    WorkerRegisterRequest,
+)
 from backend.jobs.manager import JobManager
 from backend.jobs.models import (
     JobError,
@@ -32,6 +39,11 @@ __all__ = [
     "JobStatus",
     "JobStore",
     "JobSubmitRequest",
+    "LoadBalancingStrategy",
     "SQLiteJobStore",
+    "WorkerHeartbeatRequest",
+    "WorkerNode",
+    "WorkerPool",
+    "WorkerRegisterRequest",
     "create_job_store",
 ]
