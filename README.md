@@ -262,6 +262,7 @@ Press **Ctrl+C** in each terminal to stop its service independently.
 | `GET` | `/api/health` | Health and version information |
 | `GET` | `/api/ai/capabilities` | Supported languages, operations, and test frameworks |
 | `POST` | `/api/ai/explain` | Explain code and return quality suggestions |
+| `POST` | `/api/ai/semantic` | Understand code intent, domains, business rules, side effects, and patterns ([guide](docs/semantic-understanding.md)) |
 | `POST` | `/api/ai/explain/stream` | Stream explanation text as server-sent events |
 | `POST` | `/api/ai/debug` | Report selected potential issues |
 | `POST` | `/api/ai/custom-rules` | Check code with your own rules, written in JSON ([guide](docs/custom-rules.md)) |
