@@ -13,13 +13,7 @@ import {
   buildReportFilename,
   downloadMarkdownFile,
 } from './reportExport';
-import React, { useCallback, useRef, useState } from 'react';
-import './App.css';
 import { ToastContainer } from './components/Toast';
-import React, { useRef, useState } from 'react';
-import React, { useEffect, useState } from 'react';
-import React, { useEffect, useRef, useState } from 'react';
-import './App.css';
 import PullToRefresh from './components/PullToRefresh';
 import MobileNavigation from './MobileNavigation';
 import './SkipLink.css';
@@ -29,9 +23,18 @@ import {
   formatChangedFields,
   getChangedRequestFields,
 } from './resultState';
-import React, { useCallback, useEffect, useState } from 'react';
-import './App.css';
 import BrandMark from './BrandMark';
+import HeroBackdrop from './HeroBackdrop';
+import './interactions.css';
+import './scrollbars.css';
+import FeaturesSection from './FeaturesSection';
+import HowItWorks from './HowItWorks';
+import TryItNow from './TryItNow';
+import QuickStart from './QuickStart';
+import ResultsComparison from './ResultsComparison';
+import KeyboardShortcuts, { ANALYZE_SHORTCUT, ShortcutBadge, ShortcutTooltip } from './KeyboardShortcuts';
+
+import { CODE_EXAMPLES, EXAMPLE_CATEGORIES } from './codeExamples';
 
 const SAMPLE_SNIPPETS = {
   python: `def fetch_user_scores(users=[]):
@@ -49,17 +52,7 @@ const SAMPLE_SNIPPETS = {
     return results`,
 
 };
-import HeroBackdrop from './HeroBackdrop';
-import './interactions.css';
-import './scrollbars.css';
-import FeaturesSection from './FeaturesSection';
-import HowItWorks from './HowItWorks';
-import TryItNow from './TryItNow';
-import QuickStart from './QuickStart';
-import ResultsComparison from './ResultsComparison';
-import KeyboardShortcuts, { ANALYZE_SHORTCUT, ShortcutBadge, ShortcutTooltip } from './KeyboardShortcuts';
 
-import { CODE_EXAMPLES, EXAMPLE_CATEGORIES } from './codeExamples';
 
 const ResultsPanel = lazy(() => import('./ResultsPanel'));
 
@@ -90,21 +83,18 @@ const OPERATIONS = [
     label: 'Explain Code',
     description: 'Walk through how it works and get cleanup ideas',
     endpoint: '/api/ai/explain',
-    description: 'Break down structure, logic, and quality suggestions',
   },
   {
     id: 'generate-tests',
     label: 'Generate Tests',
     description: 'Draft unit tests and edge cases for your functions',
     endpoint: '/api/ai/generate-tests',
-    description: 'Create unit test stubs and edge-case templates',
   },
   {
     id: 'debug',
     label: 'Find Bugs',
     description: 'Spot syntax errors, common mistakes, and risky patterns',
     endpoint: '/api/ai/debug',
-    description: 'Detect syntax errors, pitfalls, and anti-patterns',
   },
 ];
 
@@ -181,10 +171,7 @@ function App() {
   const [resultType, setResultType] = useState(null);
   const [resultSnapshot, setResultSnapshot] = useState(null);
   const [selectedFindingIndex, setSelectedFindingIndex] = useState(null);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [toasts, setToasts] = useState([]);
   const nextToastId = useRef(1);
 
@@ -230,8 +217,9 @@ function App() {
 
   useEffect(() => {
     let active = true;
-    fetch('/api/health')
-      .then((res) => (res.ok ? res.json() : null))
+    Promise.resolve()
+      .then(() => fetch('/api/health'))
+      .then((res) => (res && res.ok ? res.json() : null))
       .then((data) => {
         if (active && data && typeof data.auth_required === 'boolean') {
           setAuthRequired(data.auth_required);
@@ -250,6 +238,61 @@ function App() {
         window.sessionStorage.setItem('devfabric_api_key', value);
       } else {
         window.sessionStorage.removeItem('devfabric_api_key');
+      }
+    } catch {
+      // Ignore storage errors in restricted browser contexts.
+    }
+  };
+
+  const [availableModels, setAvailableModels] = useState([]);
+  const [defaultModel, setDefaultModel] = useState('');
+  const [llmConfigured, setLlmConfigured] = useState(false);
+  const [selectedModel, setSelectedModel] = useState(() => {
+    try {
+      return window.sessionStorage.getItem('devfabric_model') || '';
+    } catch {
+      return '';
+    }
+  });
+
+  useEffect(() => {
+    let active = true;
+    const headers = { Accept: 'application/json' };
+    if (apiKey.trim()) {
+      headers.Authorization = `Bearer ${apiKey.trim()}`;
+    }
+    Promise.resolve()
+      .then(() => fetch('/api/ai/models', { headers }))
+      .then((res) => (res && res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        const models = Array.isArray(data.models) ? data.models.filter((m) => typeof m === 'string') : [];
+        setAvailableModels(models);
+        setDefaultModel(typeof data.default_model === 'string' ? data.default_model : '');
+        setLlmConfigured(Boolean(data.llm_configured));
+        setSelectedModel((prev) =>
+          prev && models.includes(prev) ? prev : data.default_model || models[0] || ''
+        );
+      })
+      .catch(() => {
+        if (active) {
+          setAvailableModels([]);
+          setLlmConfigured(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiKey]);
+
+  const handleModelChange = (event) => {
+    const value = event.target.value;
+    setSelectedModel(value);
+    try {
+      if (value) {
+        window.sessionStorage.setItem('devfabric_model', value);
+      } else {
+        window.sessionStorage.removeItem('devfabric_model');
       }
     } catch {
       // Ignore storage errors in restricted browser contexts.
@@ -371,12 +414,19 @@ function App() {
     const nextLang = e.target.value;
     cancelInFlightRequest();
     setLanguage(nextLang);
+    setExampleId('');
+    const availableFrameworks = TEST_FRAMEWORKS[nextLang] || TEST_FRAMEWORKS.python;
+    if (!availableFrameworks.some((fw) => fw.value === framework)) {
+      setFramework(availableFrameworks[0].value);
+    }
+    setResponse(null);
+    setResultSnapshot(null);
+    setSubmittedCode('');
+    setSelectedFindingIndex(null);
     setError('');
     setCopiedBlockIndex(null);
   };
 
-  const handleLoadSample = async () => {
-    const request = ++sampleRequest.current;
   const handleCodeChange = (e) => {
     setCode(e.target.value);
     if (error) {
@@ -386,24 +436,6 @@ function App() {
 
   const handleContextChange = (e) => {
     setContext(e.target.value);
-  };
-
-  const handleLoadSample = () => {
-    setCode(SAMPLE_SNIPPETS[language] || SAMPLE_SNIPPETS.python);
-    setError('');
-    const langLabel = language.charAt(0).toUpperCase() + language.slice(1);
-    showToast(`${langLabel} sample snippet loaded.`, 'info');
-    if (language === 'python') {
-      setCode(SAMPLE_SNIPPETS.python);
-      return;
-    }
-    try {
-      // Webpack prefetches this optional chunk after the main bundle loads.
-      const { OPTIONAL_SAMPLES } = await import(/* webpackPrefetch: true */ './optionalSamples');
-      if (request === sampleRequest.current) setCode(OPTIONAL_SAMPLES[language] || SAMPLE_SNIPPETS.python);
-    } catch {
-      if (request === sampleRequest.current) setError('Could not load the sample. Please try again.');
-    }
   };
 
   const parseErrorMessage = (data, status) => {
@@ -439,10 +471,7 @@ function App() {
 
       pollTimerRef.current = setTimeout(() => pollJobStatus(jobId, opId), 400);
     } catch (err) {
-      setError(
-        err.message ||
-          'Unable to retrieve background job status from the DevFabric API.'
-      );
+      setError(err?.message || 'Failed to poll background job status.');
       setLoading(false);
       stopPolling();
     }
@@ -458,23 +487,11 @@ function App() {
     }
     setActiveJob(null);
     setLoading(false);
+  };
+
   const handleClearResult = () => {
     setResult(null);
     resetCopied();
-  };
-
-  const handleAnalyze = async ({ preserveResponse = false } = {}) => {
-  const handleAnalyze = async () => {
-    setExampleId('');
-    const availableFrameworks = TEST_FRAMEWORKS[nextLang] || TEST_FRAMEWORKS.python;
-    if (!availableFrameworks.some((fw) => fw.value === framework)) {
-      setFramework(availableFrameworks[0].value);
-    }
-    setResponse(null);
-    setResultSnapshot(null);
-    setSubmittedCode('');
-    setSelectedFindingIndex(null);
-    setError('');
   };
 
   const handleExampleChange = (event) => {
@@ -498,7 +515,6 @@ function App() {
     }
   };
 
-  const runAnalysis = useCallback(async ({ code, language, operation, context, framework }, controller = new AbortController()) => {
   const handleClear = () => {
     pendingLive.current?.cancel();
     pendingLive.current = null;
@@ -514,17 +530,30 @@ function App() {
     setCopied(false);
   };
 
-  const runAnalysis = useCallback(async ({ code, language, operation, context, framework }, controller = new AbortController()) => {
-  const handleAnalyze = useCallback(async () => {
+  const handleAnalyze = useCallback(async ({ preserveResponse = false } = {}) => {
     if (!code.trim()) {
       const msg = 'Please paste or load a code snippet before running DevFabric.';
       setError(msg);
       showToast(msg, 'error');
-      setError('Paste some code or load a sample first.');
-      cancelInFlightRequest();
-      setError('Please paste or load a code snippet before running DevFabric.');
       return;
     }
+
+    pendingLive.current?.cancel();
+    pendingLive.current = null;
+    cancelInFlightRequest();
+    stopPolling();
+
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    const opConfig = OPERATIONS.find((op) => op.id === operation) || OPERATIONS[0];
+    const requestSnapshot = {
+      operation: selectedOp.id,
+      operationLabel: selectedOp.label,
+      language,
+      code,
+      context,
+      model: selectedModel,
+    };
 
     if (preserveResponse) {
       setRefreshing(true);
@@ -533,34 +562,13 @@ function App() {
       setResponse(null);
     }
     setError('');
-    stopPolling();
-    setLoading(true);
-    setError('');
-    setResponse(null);
     setActiveJob(null);
-    const requestSnapshot = {
-      operation: selectedOp.id,
-      operationLabel: selectedOp.label,
-      language,
-      code,
-      context,
-    };
-
-    setLoading(true);
-    setError('');
     setResult(null);
     resetCopied();
-    activeRequest.current?.abort();
-    activeRequest.current = controller;
-    const opConfig = OPERATIONS.find((op) => op.id === operation) || OPERATIONS[0];
-    setLoading(true);
-    setError('');
-    setResponse(null);
     setResultSnapshot(null);
     setSelectedFindingIndex(null);
     sourceLineRefs.current = {};
     findingButtonRefs.current = [];
-    setCopied(false);
     setSeverityFilter('all');
     setCopiedBlockIndex(null);
     if (copyBlockTimerRef.current) {
@@ -570,23 +578,13 @@ function App() {
     setDownloaded(false);
 
     const payload =
-      requestSnapshot.operation === 'generate-tests'
+      operation === 'generate-tests'
         ? {
-            code: requestSnapshot.code,
-            language: requestSnapshot.language,
-            framework: requestSnapshot.language === 'python' ? 'pytest' : 'jest',
-          }
-        : {
-            code: requestSnapshot.code,
-            query: requestSnapshot.operation,
-            context: requestSnapshot.context,
-            language: requestSnapshot.language,
             code,
             language,
             framework,
-            framework: language === 'python' ? 'pytest' : 'jest',
             local_only: localOnly,
-            framework: targetFramework,
+            ...(selectedModel ? { model: selectedModel } : {}),
           }
         : {
             code,
@@ -594,6 +592,7 @@ function App() {
             context,
             language,
             local_only: localOnly,
+            ...(selectedModel ? { model: selectedModel } : {}),
           };
 
     const cacheKey = responseCacheKey(selectedOp.endpoint, payload);
@@ -603,15 +602,21 @@ function App() {
         setResultType(operation);
         setResponse(cached);
         return;
-      const res = await fetch(`/api/ai/${operation}`, {
+      }
+
       if (useBackgroundJob) {
+        const jobHeaders = { 'Content-Type': 'application/json' };
+        if (apiKey.trim()) {
+          jobHeaders.Authorization = `Bearer ${apiKey.trim()}`;
+        }
         const res = await fetch('/api/jobs/analyze', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: jobHeaders,
           body: JSON.stringify({
             operation,
             ...payload,
           }),
+          signal: controller.signal,
         });
         const job = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -621,7 +626,6 @@ function App() {
         if (job.status === 'completed') {
           setResultType(operation);
           setResponse(job.result || {});
-          setLoading(false);
           return;
         }
         if (job.status === 'failed') {
@@ -629,12 +633,13 @@ function App() {
         }
         pollTimerRef.current = setTimeout(() => pollJobStatus(job.job_id, operation), 300);
         return;
+      }
+
       const headers = { 'Content-Type': 'application/json' };
       if (apiKey.trim()) {
         headers.Authorization = `Bearer ${apiKey.trim()}`;
       }
 
-      const res = await fetch(selectedOp.endpoint, {
       const useStream = Boolean(streaming);
       setStreamActive(useStream);
       const streamEndpoints = {
@@ -659,6 +664,7 @@ function App() {
       if (res.ok && useStream) {
         let complete = false;
         let partial = '';
+        let finalResult = null;
         const streamedFindings = [];
         const streamedTests = [];
         await readEventStream(res, (event, data) => {
@@ -688,6 +694,7 @@ function App() {
             });
           } else if (event === 'result') {
             complete = true;
+            finalResult = data;
             setResultType(operation);
             setResponse(data);
           }
@@ -696,8 +703,15 @@ function App() {
           return;
         }
         if (!complete) throw new Error('Analysis stream ended before completion.');
+        if (finalResult) {
+          setResult(createResultSnapshot({ ...requestSnapshot, data: finalResult }));
+          setAnalyzedCode(code);
+          setSubmittedCode(code);
+          setResultSnapshot({ code, context, language });
+        }
         return;
       }
+
       const data = await res.json().catch(() => ({}));
 
       if (controller.signal.aborted || activeRequest.current !== controller) {
@@ -705,51 +719,30 @@ function App() {
       }
 
       if (!res.ok) {
-        throw new Error(parseErrorMessage(data, res.status));
         if (res.status === 401) {
           setAuthRequired(true);
         }
-        const detail =
-          typeof data?.detail === 'string'
-            ? data.detail
-            : Array.isArray(data?.detail)
-              ? data.detail.map((d) => d.msg).join('; ')
-              : `Something went wrong (status ${res.status}).`;
-        throw new Error(detail);
+        throw new Error(parseErrorMessage(data, res.status));
       }
 
       if (!data || typeof data !== 'object') {
         throw new Error('The API returned an invalid response.');
       }
+
       responseCache.set(cacheKey, data);
-      setResult(
-        createResultSnapshot({
-          ...requestSnapshot,
-          data,
-        })
-      );
+      setResult(createResultSnapshot({ ...requestSnapshot, data }));
       setResultType(operation);
       setAnalyzedCode(code);
       setResponse(data);
-      setLoading(false);
+      setSubmittedCode(code);
+      setResultSnapshot({ code, context, language });
       const timestamp = new Date().toISOString();
       const entry = {
         id: `${timestamp}-${Math.random().toString(36).slice(2)}`,
         timestamp, operation, language, context, code, response: data,
       };
-      setHistory(previous => [entry, ...previous].slice(0, HISTORY_LIMIT));
-      if (!controller.signal.aborted && activeRequest.current === controller) {
-        setSubmittedCode(code);
-        setResultType(operation);
-        setResultSnapshot({ code, context, language });
-        setResponse(data);
-      }
+      setHistory((previous) => [entry, ...previous].slice(0, HISTORY_LIMIT));
     } catch (err) {
-      const msg =
-        err.message ||
-        'Unable to reach the DevFabric API. Make sure the backend server is running.';
-      setError(msg);
-      showToast(msg, 'error');
       if (
         err?.name === 'AbortError' ||
         controller.signal.aborted ||
@@ -757,45 +750,26 @@ function App() {
       ) {
         return;
       }
-      if (streaming && operation === 'explain') setResponse(null);
-      setError(
+      const msg =
         err.message ||
-          "Couldn't reach the DevFabric server. Check that the backend is running."
-      );
+        'Unable to reach the DevFabric API. Make sure the backend server is running.';
+      setError(msg);
+      showToast(msg, 'error');
+      setResponse(null);
+      setResult(null);
+      setResultSnapshot(null);
     } finally {
+      if (activeRequest.current === controller) {
+        activeRequest.current = null;
+      }
       if (preserveResponse) {
         setRefreshing(false);
       } else {
         setLoading(false);
-      setLoading(false);
-    } finally {
-  if (activeRequest.current === controller) {
-    activeRequest.current = null;
-    setLoading(false);
-  }
-}
-}, [framework]);
-
-// Live analysis
-useEffect(() => {
-  if (!liveAnalysis || !code.trim()) return undefined;
-
-  let controller;
-
-  const schedule = debounce(() => {
-    controller = new AbortController();
-    runAnalysis({ code, language, operation, context }, controller);
-  }, 400);
-
-  pendingLive.current = schedule;
-  schedule();
-
-  return () => {
-    schedule.cancel();
-    controller?.abort();
-    if (pendingLive.current === schedule) pendingLive.current = null;
-  };
-}, [liveAnalysis, code, language, operation, context, runAnalysis]);
+      }
+      setStreamActive(false);
+    }
+  }, [code, language, operation, context, framework, localOnly, selectedModel, useBackgroundJob, streaming, apiKey, responseCache]);
 
 // Cancel active requests when the component unmounts
 useEffect(() => () => {
@@ -803,65 +777,19 @@ useEffect(() => () => {
   activeRequest.current = null;
 }, []);
 
-// Manual analysis
-const handleAnalyze = useCallback(() => {
-  pendingLive.current?.cancel();
-  runAnalysis({ code, language, operation, context });
-}, [code, language, operation, context, runAnalysis]);
-
 // Keyboard shortcut: Ctrl + Enter / Cmd + Enter
 useEffect(() => {
-  const handleKeyDown = (event) => {
-    if (
-      event.key === 'Enter' &&
-      (event.ctrlKey || event.metaKey)
-    ) {
-      event.preventDefault();
-
-      if (!loading) {
-        handleAnalyze();
-      }
-    }
-  };
-
-  window.addEventListener('keydown', handleKeyDown);
-
-  return () => {
-    window.removeEventListener('keydown', handleKeyDown);
-      if (activeRequest.current === controller) {
-        activeRequest.current = null;
-        setLoading(false);
-        setStreamActive(false);
-      }
-    }
-  }, [cancelInFlightRequest, streaming]);
-
-  useEffect(() => {
     if (!liveAnalysis || !code.trim()) return undefined;
-    let controller;
     const schedule = debounce(() => {
-      controller = new AbortController();
-      runAnalysis({ code, language, operation, context, framework }, controller);
+      handleAnalyze();
     }, 400);
     pendingLive.current = schedule;
     schedule();
     return () => {
       schedule.cancel();
-      controller?.abort();
       if (pendingLive.current === schedule) pendingLive.current = null;
     };
-  }, [liveAnalysis, code, language, operation, context, framework, runAnalysis]);
-
-  useEffect(() => () => {
-    activeRequest.current?.abort();
-    activeRequest.current = null;
-  }, []);
-
-  const handleAnalyze = () => {
-    pendingLive.current?.cancel();
-    runAnalysis({ code, language, operation, context, framework });
-  };
-}, [handleAnalyze, loading]);
+  }, [liveAnalysis, code, language, operation, context, framework, handleAnalyze]);
 
   const handleSelectFinding = (index) => {
     setSelectedFindingIndex((prev) => (prev === index ? null : index));
@@ -959,6 +887,8 @@ useEffect(() => {
       setError(msg);
       showToast(msg, 'error');
     }
+  };
+
   const handleDownloadMarkdown = () => {
     if (!response) return;
     const activeOpId = resultType || operation;
@@ -982,13 +912,6 @@ useEffect(() => {
     setTimeout(() => setDownloaded(false), 2000);
   };
 
-  const providerLabel =
-    result?.data?.metadata?.provider === 'openai-compatible'
-      ? `LLM: ${result.data.metadata.model || 'OpenAI-compatible'}`
-    response?.metadata?.provider === 'openai-compatible'
-      ? `Model: ${response.metadata.model || 'OpenAI-compatible'}`
-      : 'Local analyzer';
-      ? `LLM: ${response.metadata.model || 'OpenAI-compatible'}`
   const isOpenAIProvider = response?.metadata?.provider === 'openai-compatible';
   const fallbackDetail = !isOpenAIProvider
     ? formatFallbackDetail(response?.metadata?.provider_error)
@@ -1002,8 +925,6 @@ useEffect(() => {
       ? 'Local Static Analyzer (Fallback)'
       : 'Local Static Analyzer';
 
-  const debugDetails =
-    resultType === 'debug' && Array.isArray(response?.details) ? response.details : [];
   const severityCounts = debugDetails.reduce(
     (acc, item) => {
       const level = (item.severity || '').toLowerCase();
@@ -1026,7 +947,6 @@ useEffect(() => {
   return (
     <div className="app">
       <MobileNavigation />
-      <header className="hero" id="top" tabIndex={-1}>
       <a
         className="skip-link"
         href="#main-content"
@@ -1068,7 +988,6 @@ useEffect(() => {
         <KeyboardShortcuts />
       </header>
 
-      <main className="container" id="main-content" tabIndex={-1}>
       <div className="workspace-layout">
       <AnalysisHistory
         entries={history}
@@ -1077,9 +996,7 @@ useEffect(() => {
         loading={loading}
         storageWarning={storageWarning}
       />
-      <main className="container">
-        <section className="card" id="operations" tabIndex={-1}>
-        <section className="card" id="operations" aria-labelledby="operations-heading">
+      <main className="container" id="main-content" tabIndex={-1}>
         <FeaturesSection
           onSelect={(id) => {
             setOperation(id);
@@ -1092,7 +1009,6 @@ useEffect(() => {
         <HowItWorks />
         <section className="card shadow-md" id="operations" tabIndex={-1} aria-label="Choose operation">
           <div className="card-header">
-            <h2>1. What do you want to do?</h2>
             <h2 id="operations-heading">1. Choose Operation</h2>
           </div>
           <div className="op-grid" role="radiogroup" aria-label="Analysis operation">
@@ -1111,27 +1027,11 @@ useEffect(() => {
                 <span className="op-title" id={`operation-${op.id}-title`}>{op.label}</span>
                 <span className="op-desc" id={`operation-${op.id}-description`}>{op.description}</span>
               </label>
-              <button
-                key={op.id}
-                id={`operation-${op.id}`}
-                type="button"
-                className={`op-card ${operation === op.id ? 'active' : ''}`}
-                onClick={() => handleOperationChange(op.id)}
-                className={`op-card transition-interactive hover-lift ${operation === op.id ? 'active' : ''}`}
-                className={`op-card shadow-sm shadow-interactive ${operation === op.id ? 'active' : ''}`}
-                onClick={() => setOperation(op.id)}
-                aria-pressed={operation === op.id}
-              >
-                <span className="op-title">{op.label}</span>
-                <span className="op-desc">{op.description}</span>
-              </button>
             ))}
           </div>
         </section>
 
-        <section className="card" id="source-code" tabIndex={-1}>
-        <section className="card" aria-labelledby="source-heading">
-        <section className="card shadow-md">
+        <section className="card shadow-md" id="source-code" tabIndex={-1} aria-labelledby="source-heading">
           <div className="card-header">
             <h2>2. Add your code</h2>
             <h2 id="source-heading">2. Source Code</h2>
@@ -1149,7 +1049,22 @@ useEffect(() => {
                 <option value="cpp">C++</option>
                 <option value="go">Go</option>
               </select>
-              <button type="button" className="btn-secondary transition-interactive hover-press" onClick={handleLoadSample}>
+              <select
+                aria-label="AI model"
+                value={selectedModel}
+                onChange={handleModelChange}
+                disabled={localOnly}
+              >
+                {availableModels.length === 0 ? (
+                  <option value="">Local analyzer / server default</option>
+                ) : (
+                  availableModels.map((modelName) => (
+                    <option key={modelName} value={modelName}>
+                      {modelName === defaultModel ? `${modelName} (default)` : modelName}
+                    </option>
+                  ))
+                )}
+              </select>
               <select
                 aria-label="Code examples"
                 value={exampleId}
@@ -1189,13 +1104,9 @@ useEffect(() => {
           </div>
 
           <textarea
-            className="transition-interactive"
+            className={`transition-interactive${isOverLimit ? ' input-error' : ''}`}
             aria-label="Code to analyze"
-            className={isOverLimit ? 'input-error' : undefined}
             value={code}
-            onChange={(e) => setCode(e.target.value)}
-            placeholder="Paste your code here..."
-            onChange={handleCodeChange}
             onChange={(e) => { setCode(e.target.value); setExampleId(''); }}
             placeholder="Paste your source code here..."
             rows={12}
@@ -1234,8 +1145,6 @@ useEffect(() => {
                 id="context-input"
                 type="text"
                 value={context}
-                onChange={(e) => setContext(e.target.value)}
-                placeholder="e.g., FastAPI endpoint, looking for edge cases, or performance review..."
                 onChange={handleContextChange}
                 placeholder="e.g., FastAPI route handler, homework helper, performance review..."
               />
@@ -1277,18 +1186,6 @@ useEffect(() => {
               />
               <span>Run as tracked background job</span>
             </label>
-            <button
-              type="button"
-              className="btn-primary"
-              onClick={() => handleAnalyze()}
-              disabled={loading || refreshing}
-              className="btn-primary transition-interactive hover-press"
-              onClick={handleAnalyze}
-              disabled={loading}
-            >
-              {loading ? 'Working on it...' : selectedOp.label}
-              {loading ? 'Analyzing...' : refreshing ? 'Refreshing...' : `Run ${selectedOp.label}`}
-            </button>
             <ShortcutTooltip id="analyze-shortcut-tip" text={`Run with ${ANALYZE_SHORTCUT}`}>
               <button
                 type="button"
@@ -1342,131 +1239,23 @@ useEffect(() => {
           {copied ? 'Output copied to clipboard.' : loading ? 'Analyzing.' : response ? 'Analysis complete.' : ''}
         </span>
 
-        {response && (
-          <section className="card response" aria-live="polite">
-            <PullToRefresh
-              onRefresh={() => handleAnalyze({ preserveResponse: true })}
-              refreshing={refreshing}
-              disabled={loading}
-            >
-              <div className="card-header">
-                <div className="response-title">
-                  <h2>Result</h2>
-                  <span className="provider-badge">{providerLabel}</span>
-                </div>
-                <button type="button" className="btn-secondary" onClick={handleCopy}>
-                  {copied ? 'Copied!' : 'Copy Output'}
-                </button>
-              </div>
-
-              {resultType === 'explain' && (
-                <>
-                  <pre className="output-block">{response.analysis}</pre>
-                  {Array.isArray(response.suggestions) && response.suggestions.length > 0 && (
-                    <div className="suggestions">
-                      <h3>Code Quality Suggestions</h3>
-                      <ul>
-                        {response.suggestions.map((suggestion, index) => (
-                          <li key={index}>{suggestion}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </>
-              )}
-
-              {resultType === 'generate-tests' && (
-                <>
-                  <p className="result-meta">
-                    Generated <strong>{response.count}</strong> {response.framework} test block(s)
-                    for {response.language}.
-                  </p>
-                  {(response.tests || []).map((testCode, index) => (
-                    <pre className="output-block" key={index}>
-                      {testCode}
-                    </pre>
-                  ))}
-                </>
-              )}
-
-              {resultType === 'debug' && (
-                <>
-                  {response.count === 0 ? (
-                    <div className="alert-success">
-                      No obvious static bugs or anti-patterns detected.
-                    </div>
-                  ) : (
-                    <div className="issue-list">
-                      {(response.details || []).map((item, index) => (
-                        <div className={`issue-item severity-${item.severity}`} key={index}>
-                          <div className="issue-meta">
-                            <span className="severity-pill">{item.severity.toUpperCase()}</span>
-                            {item.line && <span className="line-pill">Line {item.line}</span>}
-                          </div>
-                          <p className="issue-message">{item.message}</p>
-                          {item.suggestion && (
-                            <p className="issue-suggestion">Fix: {item.suggestion}</p>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </>
-              )}
-            </PullToRefresh>
-          <section className="card response" aria-labelledby="result-heading">
-            <div className="card-header">
-              <div className="response-title">
-                <h2 id="result-heading">Result</h2>
-        {result && (
-          <section
-            className={`card response ${isResultOutdated ? 'is-outdated' : ''}`}
-            aria-live="polite"
-            data-result-operation={result.operation}
-          >
-            <div className="card-header">
-              <div className="response-title">
-                <h2>Result</h2>
-                <span className="origin-badge">
-                  {result.operationLabel} &middot; {result.languageLabel}
-                </span>
-                <span className="provider-badge">{providerLabel}</span>
-                {isResultOutdated && (
-                  <span className="stale-badge">Outdated</span>
-                )}
-              </div>
-              <div className="controls">
-                <button type="button" className="btn-secondary" onClick={handleCopy}>
-                  {copied ? 'Copied!' : 'Copy Output'}
-                </button>
-                <button type="button" className="btn-secondary" onClick={handleClearResult}>
-                  Clear Result
-                </button>
-              </div>
-            </div>
-
-            {isResultOutdated && (
-              <div className="alert-outdated" role="status">
-                Showing previous <strong>{result.operationLabel}</strong> ({result.languageLabel})
-                result. Changed since last run: {formatChangedFields(changedFields)}. Run{' '}
-                <strong>{selectedOp.label}</strong> to update.
-              </div>
-            )}
-
-            {result.operation === 'explain' && (
-              <>
-                <pre className="output-block">{result.data.analysis}</pre>
-                {Array.isArray(result.data.suggestions) && result.data.suggestions.length > 0 && (
         {streamActive && (
-          <button type="button" className="btn-secondary" onClick={() => {
-            activeRequest.current?.abort();
-            activeRequest.current = null;
-            setLoading(false);
-            setStreamActive(false);
-            setResponse(null);
-          }}>Cancel stream</button>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => {
+              activeRequest.current?.abort();
+              activeRequest.current = null;
+              setLoading(false);
+              setStreamActive(false);
+              setResponse(null);
+            }}
+          >
+            Cancel stream
+          </button>
         )}
-        {loading && !response && (
+
+        {loading && !result && (
           <section
             className="card response skeleton-card"
             aria-busy="true"
@@ -1488,72 +1277,50 @@ useEffect(() => {
           </section>
         )}
 
-        {response && (
-          <>
-            <ResultsBoundary>
-            <Suspense fallback={<p className="card" role="status">Loading results...</p>}>
-              <ResultsPanel
-                response={response}
-                resultType={resultType}
-                code={submittedCode || code}
-                language={language}
-                onError={setError}
-              />
-            </Suspense>
-          </ResultsBoundary>
-          <section className="card response shadow-md" aria-live="polite">
+        {result && (
+          <section
+            className={`card response ${isResultOutdated ? 'is-outdated' : ''}`}
+            aria-live="polite"
+            data-result-operation={result.operation}
+          >
             <div className="card-header">
               <div className="response-title">
                 <h2>Result</h2>
-                <span
-                  className={`provider-badge ${isFallback ? 'provider-badge-fallback' : ''}`}
-                >
-                  {providerLabel}
+                <span className="origin-badge">
+                  {result.operationLabel} &middot; {result.languageLabel}
                 </span>
-              </div>
-              <div className="response-actions">
-                {resultType === 'generate-tests' && (response.tests || []).length > 0 && (
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    onClick={handleDownloadTests}
-                  >
-                    Download Tests
-                  </button>
+                <span className="provider-badge">{providerLabel}</span>
+                {isResultOutdated && (
+                  <span className="stale-badge">Outdated</span>
                 )}
+              </div>
+              <div className="controls">
                 <button type="button" className="btn-secondary" onClick={handleCopy}>
                   {copied ? 'Copied!' : 'Copy Output'}
                 </button>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={handleDownloadMarkdown}
-                >
+                <button type="button" className="btn-secondary" onClick={handleDownloadMarkdown}>
                   {downloaded ? 'Downloaded!' : 'Download Markdown'}
                 </button>
+                <button type="button" className="btn-secondary" onClick={handleClearResult}>
+                  Clear Result
+                </button>
               </div>
-              <button type="button" className="btn-secondary" onClick={handleCopy}>
-                {copied ? 'Copied!' : 'Copy'}
-              <button type="button" className="btn-secondary transition-interactive hover-press" onClick={handleCopy}>
-                {copied ? 'Copied!' : 'Copy Output'}
-              </button>
             </div>
 
-            {isFallback && (
-              <div className="fallback-notice" role="status">
-                <strong>Provider fallback:</strong>{' '}
-                {fallbackDetail ||
-                  'Configured provider was not used; fell back to local static analysis.'}
+            {isResultOutdated && (
+              <div className="alert-outdated" role="status">
+                Showing previous <strong>{result.operationLabel}</strong> ({result.languageLabel})
+                result. Changed since last run: {formatChangedFields(changedFields)}. Run{' '}
+                <strong>{selectedOp.label}</strong> to update.
               </div>
             )}
 
-            {resultType === 'explain' && (
+            {result.operation === 'explain' && (
               <>
-                <pre className="output-block">{response.analysis}</pre>
-                <ResultsComparison before={analyzedCode} after={response.revised_code} />
-                {Array.isArray(response.suggestions) && response.suggestions.length > 0 && (
+                <pre className="output-block">{result.data.analysis}</pre>
+                {Array.isArray(result.data.suggestions) && result.data.suggestions.length > 0 && (
                   <div className="suggestions">
-                    <h3>Ways to improve it</h3>
+                    <h3>Code Quality Suggestions</h3>
                     <ul>
                       {result.data.suggestions.map((suggestion, index) => (
                         <li key={index}>{suggestion}</li>
@@ -1567,12 +1334,10 @@ useEffect(() => {
             {result.operation === 'generate-tests' && (
               <>
                 <p className="result-meta">
-                  Generated <strong>{response.count}</strong> {response.framework}{' '}
-                  {response.count === 1 ? 'test' : 'tests'} for {response.language}.
                   Generated <strong>{result.data.count}</strong> {result.data.framework} test block(s)
                   for {result.data.language}.
                 </p>
-                {(response.tests || []).map((testCode, index) => (
+                {(result.data.tests || []).map((testCode, index) => (
                   <div className="test-block" key={index}>
                     <button
                       type="button"
@@ -1588,11 +1353,12 @@ useEffect(() => {
                     </button>
                     <pre className="output-block">{testCode}</pre>
                   </div>
-                {(result.data.tests || []).map((testCode, index) => (
-                  <pre className="output-block" key={index}>
-                    {testCode}
-                  </pre>
                 ))}
+                {(result.data.tests || []).length > 0 && (
+                  <button type="button" className="btn-secondary" onClick={handleDownloadTests}>
+                    Download Tests
+                  </button>
+                )}
               </>
             )}
 
@@ -1600,169 +1366,29 @@ useEffect(() => {
               <>
                 {result.data.count === 0 ? (
                   <div className="alert-success">
-                    Looks clean — no obvious bugs or issues found.
+                    No obvious static bugs or anti-patterns detected.
                   </div>
                 ) : (
-                  <>
-                    <div className="filter-pills" role="group" aria-label="Filter issues by severity">
-                      {severityOptions.map((option) => (
-                        <button
-                          key={option.id}
-                          type="button"
-                          className={`filter-pill ${severityFilter === option.id ? 'active' : ''}`}
-                          onClick={() => setSeverityFilter(option.id)}
-                          aria-pressed={severityFilter === option.id}
-                        >
-                          {option.label} <span className="filter-count">{option.count}</span>
-                        </button>
-                      ))}
-                    </div>
-                    {filteredDebugDetails.length === 0 ? (
-                      <p className="result-meta">No {severityFilter} issues found.</p>
-                    ) : (
-                      <div className="issue-list">
-                        {filteredDebugDetails.map((item, index) => (
-                          <div className={`issue-item shadow-sm severity-${item.severity}`} key={index}>
-                            <div className="issue-meta">
-                              <span className="severity-pill">{item.severity.toUpperCase()}</span>
-                              {item.line && <span className="line-pill">Line {item.line}</span>}
-                            </div>
-                            <p className="issue-message">{item.message}</p>
-                            {item.suggestion && (
-                              <p className="issue-suggestion">Fix: {item.suggestion}</p>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </>
                   <div className="issue-list">
                     {(result.data.details || []).map((item, index) => (
                       <div className={`issue-item severity-${item.severity}`} key={index}>
                         <div className="issue-meta">
                           <span className="severity-pill">{item.severity.toUpperCase()}</span>
                           {item.line && <span className="line-pill">Line {item.line}</span>}
-                  <div className="debug-layout">
-                    <div className="issue-list" role="group" aria-label="Debug findings">
-                      {debugDetails.map((item, index) => {
-                        const isSelected = selectedFindingIndex === index;
-                        const validLine = resolveValidLineNumber(
-                          item?.line,
-                          submittedLines.length
-                        );
-                        const severity = item?.severity || 'info';
-
-                        return (
-                          <button
-                            key={index}
-                            type="button"
-                            ref={(el) => {
-                              findingButtonRefs.current[index] = el;
-                            }}
-                            className={`issue-item shadow-sm severity-${severity}${
-                              isSelected ? ' is-selected' : ''
-                            }`}
-                            onClick={() => handleSelectFinding(index)}
-                            onKeyDown={(e) => handleFindingKeyDown(e, index)}
-                            aria-pressed={isSelected}
-                          >
-                            <div className="issue-meta">
-                              <span className="severity-pill">
-                                {severity.toUpperCase()}
-                              </span>
-                              {hasReportedLine(item?.line) && (
-                                <span className="line-pill">Line {item.line}</span>
-                              )}
-                              {isSelected && validLine === null && (
-                                <span className="line-status-pill">
-                                  Line unavailable in source
-                                </span>
-                              )}
-                            </div>
-                            <p className="issue-message">{item.message}</p>
-                            {item.suggestion && (
-                              <p className="issue-suggestion">
-                                Fix: {item.suggestion}
-                              </p>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {submittedLines.length > 0 && (
-                      <div className="submitted-source-panel">
-                        <div className="submitted-source-header">
-                          <h3>Submitted Source</h3>
-                          {highlightedLine !== null ? (
-                            <span className="source-status-badge active">
-                              Highlighting Line {highlightedLine}
-                            </span>
-                          ) : selectedFinding ? (
-                            <span className="source-status-badge unavailable">
-                              No matching line in submitted source
-                            </span>
-                          ) : (
-                            <span className="source-status-badge">
-                              Select a finding to highlight its line
-                            </span>
-                          )}
                         </div>
-                        <div
-                          className="submitted-source-code"
-                          role="region"
-                          aria-label="Submitted source code"
-                        >
-                          {submittedLines.map((lineText, idx) => {
-                            const lineNumber = idx + 1;
-                            const isHighlighted = highlightedLine === lineNumber;
-                            const hasFinding = reportedLineSet.has(lineNumber);
-
-                            return (
-                              <div
-                                key={lineNumber}
-                                ref={(el) => {
-                                  if (el) {
-                                    sourceLineRefs.current[lineNumber] = el;
-                                  } else {
-                                    delete sourceLineRefs.current[lineNumber];
-                                  }
-                                }}
-                                data-line-number={lineNumber}
-                                data-highlighted={isHighlighted ? 'true' : 'false'}
-                                aria-current={isHighlighted ? 'true' : undefined}
-                                className={`source-line${
-                                  hasFinding ? ' has-finding' : ''
-                                }${
-                                  isHighlighted
-                                    ? ` is-highlighted severity-${
-                                        selectedFinding?.severity || 'info'
-                                      }`
-                                    : ''
-                                }`}
-                              >
-                                <span
-                                  className="source-line-number"
-                                  aria-hidden="true"
-                                >
-                                  {lineNumber}
-                                </span>
-                                <code className="source-line-text">
-                                  {lineText.length > 0 ? lineText : ' '}
-                                </code>
-                              </div>
-                            );
-                          })}
-                        </div>
+                        <p className="issue-message">{item.message}</p>
+                        {item.suggestion && (
+                          <p className="issue-suggestion">Fix: {item.suggestion}</p>
+                        )}
                       </div>
-                    )}
+                    ))}
                   </div>
                 )}
               </>
             )}
           </section>
-          </>
         )}
+
         <TryItNow />
       </main>
       </div>
@@ -1772,8 +1398,6 @@ useEffect(() => {
           <div className="footer-brand">
             <a className="footer-logo brand-lockup" href="#top">
               <BrandMark /> <span>DevFabric</span>
-            <a className="footer-logo transition-interactive interactive-link" href="#top">
-              DevFabric
             </a>
             <p>
               Open-source tools for understanding code, finding bugs, and generating tests.
@@ -1814,12 +1438,10 @@ useEffect(() => {
                 <li>
                   <a
                     className="transition-interactive interactive-link"
-                    href="https://github.com/deepikagandla7456/devfabric/blob/main/.github/CONTRIBUTING.md"
                     href="https://github.com/deepikagandla7456/devfabric/blob/main/CONTRIBUTING.md"
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    Contribute
                     Contributing Guide
                   </a>
                 </li>
@@ -1847,20 +1469,6 @@ useEffect(() => {
                 <li>
                   <a href="/api/health" target="_blank" rel="noopener noreferrer">
                     API status
-                  <a className="transition-interactive interactive-link" href="/docs" target="_blank" rel="noopener noreferrer">
-                    API documentation
-                  </a>
-                </li>
-                <li>
-                  <a className="transition-interactive interactive-link" href="/api/health" target="_blank" rel="noopener noreferrer">
-                    API health
-                  <a href="/docs" target="_blank" rel="noopener noreferrer">
-                    API Docs
-                  </a>
-                </li>
-                <li>
-                  <a href="/api/health" target="_blank" rel="noopener noreferrer">
-                    API Health
                   </a>
                 </li>
                 <li>

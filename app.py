@@ -25,9 +25,8 @@ from typing import Any, Optional
 from uuid import uuid4
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
-from fastapi import FastAPI, HTTPException, Query
-from fastapi import Depends, FastAPI, HTTPException
+import httpx
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -45,7 +44,8 @@ from backend.auth import is_auth_enabled, require_api_key
 
 from backend.rate_limit import enforce_rate_limit
 
-from backend.providers import ProviderError, ProviderResponse, get_model_provider
+from backend.providers import ProviderError as _AdapterProviderError
+from backend.providers import ProviderResponse, get_model_provider, list_provider_models
 
 from backend.ts_analyzer import (
     debug_typescript,
@@ -225,38 +225,6 @@ def _project_language_for_path(path: str) -> Optional[str]:
     _, _, extension = path.rpartition(".")
     return PROJECT_EXTENSION_LANGUAGES.get(extension.lower())
 
-# --- Supported Language/Framework Combinations ---
-SUPPORTED_LANGUAGES = {"python", "javascript", "typescript"}
-
-# Maps language -> set of supported test frameworks
-SUPPORTED_FRAMEWORKS = {
-    "python": {"pytest"},
-    "javascript": {"jest"},
-    "typescript": {"jest"},
-}
-
-def validate_language(language: str) -> str:
-    """Validate that the language is supported."""
-    normalized = language.lower()
-    if normalized not in SUPPORTED_LANGUAGES:
-        raise ValueError(
-            f"Unsupported language: '{language}'. "
-            f"Supported languages: {', '.join(sorted(SUPPORTED_LANGUAGES))}."
-        )
-    return normalized
-
-def validate_framework(language: str, framework: str) -> str:
-    """Validate that the framework is supported for the given language."""
-    normalized_lang = language.lower()
-    normalized_framework = framework.lower()
-    supported = SUPPORTED_FRAMEWORKS.get(normalized_lang, set())
-    if normalized_framework not in supported:
-        raise ValueError(
-            f"Unsupported framework '{framework}' for language '{language}'. "
-            f"Supported frameworks for {language}: {', '.join(sorted(supported)) if supported else 'none'}."
-        )
-    return normalized_framework
-
 job_store = create_job_store()
 job_manager = JobManager(store=job_store)
 
@@ -268,6 +236,18 @@ async def lifespan(_app: FastAPI):
 
 
 # --- Pydantic Models ---
+def _validate_optional_model(value: Optional[str]) -> Optional[str]:
+    """Normalize an optional per-request model override."""
+    if value is None:
+        return None
+    normalized = value.strip()
+    if not normalized:
+        return None
+    if len(normalized) > 200:
+        raise ValueError("Model identifier exceeds maximum length of 200 characters.")
+    return normalized
+
+
 class CodeQuery(BaseModel):
     """Code analysis or debugging request."""
 
@@ -278,8 +258,6 @@ class CodeQuery(BaseModel):
         "python",
         description="Programming language (python, javascript, typescript, java, cpp, go)",
     )
-    language: str = Field("python", description="Programming language (python, javascript, typescript)")
-    local_only: bool = Field(False, description="Force local analyzer even if LLM provider is configured")
     local_only: bool = Field(
         False,
         description="When true, skip any configured remote LLM provider and use only the local analyzer",
@@ -288,21 +266,25 @@ class CodeQuery(BaseModel):
         default_factory=list,
         description="Optional list of local analysis rule identifiers to skip.",
     )
+    model: Optional[str] = Field(
+        None,
+        description="Optional AI model identifier (from GET /api/ai/models); defaults to OPENAI_MODEL",
+    )
 
     @field_validator("language")
     @classmethod
-    def validate_language_field(cls, value: str) -> str:
-        return validate_language(value)
+    def validate_language(cls, value: str) -> str:
+        return _normalize_language(value)
 
     @field_validator("code")
     @classmethod
     def validate_code(cls, value: str) -> str:
         return _validate_non_empty_code(value)
 
-    @field_validator("language")
+    @field_validator("model")
     @classmethod
-    def validate_language(cls, value: str) -> str:
-        return _normalize_language(value)
+    def validate_model(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_optional_model(value)
 
     @field_validator("disabled_rules")
     @classmethod
@@ -363,30 +345,25 @@ class TestGeneration(BaseModel):
         False,
         description="When true, skip any configured remote LLM provider and use only the local analyzer",
     )
-    framework: str = Field("pytest", description="Testing framework (e.g. pytest, jest)")
-    local_only: bool = Field(False, description="Force local analyzer even if LLM provider is configured")
-    framework: Optional[str] = Field(None, description="Testing framework (e.g. pytest, jest)")
+    model: Optional[str] = Field(
+        None,
+        description="Optional AI model identifier (from GET /api/ai/models); defaults to OPENAI_MODEL",
+    )
 
     @field_validator("language")
     @classmethod
-    def validate_language_field(cls, value: str) -> str:
-        return validate_language(value)
-
-    @field_validator("framework")
-    @classmethod
-    def validate_framework_field(cls, value: str, info) -> str:
-        language = info.data.get("language", "python")
-        return validate_framework(language, value)
+    def validate_language(cls, value: str) -> str:
+        return _normalize_language(value)
 
     @field_validator("code")
     @classmethod
     def validate_code(cls, value: str) -> str:
         return _validate_non_empty_code(value)
 
-    @field_validator("language")
+    @field_validator("model")
     @classmethod
-    def validate_language(cls, value: str) -> str:
-        return _normalize_language(value)
+    def validate_model(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_optional_model(value)
 
     @model_validator(mode="after")
     def validate_framework_for_language(self) -> "TestGeneration":
@@ -399,8 +376,8 @@ class TestGeneration(BaseModel):
         if normalized not in allowed:
             supported = ", ".join(allowed)
             raise ValueError(
-                f"Unsupported test framework '{self.framework}' for {self.language}. "
-                f"Supported frameworks: {supported}."
+                f"Unsupported framework '{self.framework}' for language '{self.language}'. "
+                f"Supported frameworks for {self.language}: {supported}."
             )
         self.framework = normalized
         return self
@@ -563,6 +540,8 @@ class CapabilitiesResponse(BaseModel):
     operations: list[OperationCapability] = Field(..., description="Available analyzer operations")
     test_frameworks: dict[str, list[str]] = Field(..., description="Recognized test frameworks per language")
     max_code_length: int = Field(..., description="Maximum accepted source code length in characters")
+    models: list[str] = Field(default_factory=list, description="AI model identifiers offered by the configured provider")
+    default_model: str = Field("", description="Default AI model (OPENAI_MODEL)")
 
 
 # --- FastAPI App ---
@@ -626,9 +605,6 @@ async def root():
     endpoints = {
         "health": "/api/health",
         "capabilities": "/api/ai/capabilities",
-        "explain_stream": "/api/ai/explain/stream",
-        "debug_stream": "/api/ai/debug/stream",
-        "generate_tests_stream": "/api/ai/generate-tests/stream",
         **{op["key"]: op["endpoint"] for op in ANALYZER_OPERATIONS},
     }
     return {
@@ -636,20 +612,8 @@ async def root():
         "version": APP_VERSION,
         "status": "running",
         "llm_configured": _is_llm_configured(),
-        "llm_configured": bool(OPENAI_API_KEY),
         "auth_required": is_auth_enabled(),
         "docs": "/docs",
-        "endpoints": {
-            "health": "/api/health",
-            "explain": "/api/ai/explain",
-            "generate_tests": "/api/ai/generate-tests",
-            "docstring": "/api/ai/docstring",
-            "debug": "/api/ai/debug",
-            "refactor": "/api/ai/refactor",
-            "jobs_submit": "/api/jobs/analyze",
-            "jobs_list": "/api/jobs",
-            "jobs_status": "/api/jobs/{job_id}",
-        },
         "endpoints": endpoints,
     }
 
@@ -661,7 +625,6 @@ async def health():
         "status": "healthy",
         "version": APP_VERSION,
         "llm_configured": _is_llm_configured(),
-        "llm_configured": bool(OPENAI_API_KEY),
         "auth_required": is_auth_enabled(),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
@@ -669,31 +632,52 @@ async def health():
 
 def _build_explain_result(query: CodeQuery) -> dict[str, Any]:
     """Run explain analysis and return serialized AIResponse fields."""
+    _ensure_model_allowed(query.model)
     language = query.language.lower()
     analysis, suggestions, metadata = analyze_snippet(
         code=query.code,
         query=query.query,
         context=query.context,
         language=language,
+        local_only=query.local_only,
+        disabled_rules=query.disabled_rules,
+        model=query.model,
     )
     metadata["query_type"] = query.query
     metadata["language"] = language
     metadata["code_length"] = len(query.code)
     metadata["line_count"] = len(query.code.splitlines())
+    metadata["local_only"] = query.local_only
+    if query.disabled_rules:
+        metadata["disabled_rules"] = query.disabled_rules
+
+    revised_code = None
+    if metadata.get("provider") == "openai-compatible" and len(query.code) <= 6000:
+        blocks = list(re.finditer(r"^```[^\n`]*\n(.*?)^\s*```[ \t]*$", analysis, re.MULTILINE | re.DOTALL))
+        if len(blocks) == 1 and blocks[0].group(1).strip():
+            block = blocks[0]
+            revised_code = block.group(1).rstrip("\n")
+            analysis = (analysis[:block.start()] + analysis[block.end():]).strip()
+
     return {
         "analysis": analysis,
         "execution": "",
         "suggestions": suggestions,
+        "revised_code": revised_code,
         "metadata": metadata,
     }
 
 
 def _build_test_generation_result(test_req: TestGeneration) -> dict[str, Any]:
     """Run test generation and return serialized TestGenerationResponse fields."""
+    _ensure_model_allowed(test_req.model)
     language = test_req.language.lower()
-    framework = test_req.framework.lower()
-    tests, metadata = generate_test_cases(test_req.code, language, framework)
+    framework = (test_req.framework or "").lower()
+    tests, metadata = generate_test_cases(
+        test_req.code, language, framework, local_only=test_req.local_only, model=test_req.model
+    )
     metadata["code_length"] = len(test_req.code)
+    metadata["local_only"] = test_req.local_only
     return {
         "tests": tests,
         "count": len(tests),
@@ -706,7 +690,9 @@ def _build_test_generation_result(test_req: TestGeneration) -> dict[str, Any]:
 def _build_debug_result(query: CodeQuery) -> dict[str, Any]:
     """Run debug analysis and return serialized DebugResponse fields."""
     language = query.language.lower()
-    details, metadata = find_bugs(query.code, query.query, query.context, language)
+    details, metadata = find_bugs(
+        query.code, query.query, query.context, language, disabled_rules=query.disabled_rules
+    )
     issues = [
         f"[{item.severity.upper()}]"
         + (f" (Line {item.line})" if item.line else "")
@@ -716,6 +702,9 @@ def _build_debug_result(query: CodeQuery) -> dict[str, Any]:
     ]
     metadata["language"] = language
     metadata["code_length"] = len(query.code)
+    metadata["local_only"] = query.local_only
+    if query.disabled_rules:
+        metadata["disabled_rules"] = query.disabled_rules
     return {
         "issues": issues,
         "details": [item.model_dump() for item in details],
@@ -734,6 +723,7 @@ def _run_job_operation(req: JobSubmitRequest, report_progress) -> dict[str, Any]
                 query=req.query,
                 context=req.context,
                 language=req.language,
+                model=getattr(req, "model", None),
             )
         )
     elif req.operation == "generate-tests":
@@ -742,6 +732,7 @@ def _run_job_operation(req: JobSubmitRequest, report_progress) -> dict[str, Any]
                 code=req.code,
                 language=req.language,
                 framework=req.framework,
+                model=getattr(req, "model", None),
             )
         )
     else:
@@ -755,12 +746,6 @@ def _run_job_operation(req: JobSubmitRequest, report_progress) -> dict[str, Any]
         )
     report_progress(85, "formatting", "Finalizing analysis results")
     return payload
-@app.post("/api/ai/explain", response_model=AIResponse, dependencies=[Depends(enforce_rate_limit)])
-@app.post(
-    "/api/ai/explain",
-    response_model=AIResponse,
-    dependencies=[Depends(require_api_key)],
-)
 @app.get("/api/ai/capabilities", response_model=CapabilitiesResponse)
 async def get_capabilities():
     """Return supported languages, operations, and test frameworks."""
@@ -777,44 +762,20 @@ async def get_capabilities():
         ],
         test_frameworks={lang: list(frameworks) for lang, frameworks in SUPPORTED_TEST_FRAMEWORKS.items()},
         max_code_length=MAX_CODE_LENGTH,
+        models=list_provider_models()[0],
+        default_model=_default_model_name(),
     )
 
 
-@app.post("/api/ai/explain", response_model=AIResponse)
+@app.post(
+    "/api/ai/explain",
+    response_model=AIResponse,
+    dependencies=[Depends(enforce_rate_limit), Depends(require_api_key)],
+)
 async def explain_code(query: CodeQuery):
     """Explain code functionality and suggest code quality improvements."""
     try:
         return AIResponse(**_build_explain_result(query))
-        analysis, suggestions, metadata = analyze_snippet(
-            code=query.code,
-            query=query.query,
-            context=query.context,
-            language=query.language.lower(),
-            local_only=query.local_only,
-            disabled_rules=query.disabled_rules,
-        )
-        metadata["query_type"] = query.query
-        metadata["language"] = query.language.lower()
-        metadata["code_length"] = len(query.code)
-        metadata["line_count"] = len(query.code.splitlines())
-        metadata["local_only"] = query.local_only
-        if query.disabled_rules:
-            metadata["disabled_rules"] = query.disabled_rules
-
-        revised_code = None
-        if metadata.get("provider") == "openai-compatible" and len(query.code) <= 6000:
-            blocks = list(re.finditer(r"^```[^\n`]*\n(.*?)^\s*```[ \t]*$", analysis, re.MULTILINE | re.DOTALL))
-            if len(blocks) == 1 and blocks[0].group(1).strip():
-                block = blocks[0]
-                revised_code = block.group(1).rstrip("\n")
-                analysis = (analysis[:block.start()] + analysis[block.end():]).strip()
-
-        return AIResponse(
-            analysis=analysis,
-            suggestions=suggestions,
-            revised_code=revised_code,
-            metadata=metadata,
-        )
     except HTTPException:
         raise
     except Exception as exc:
@@ -825,10 +786,13 @@ async def explain_code(query: CodeQuery):
 def refactor_code(query: CodeQuery):
     """Suggest refactorings and optionally return rewritten source code."""
     language = query.language.lower()
+    _ensure_model_allowed(query.model)
     suggestions, refactored_code, metadata = refactor_snippet(
         code=query.code,
         language=language,
         context=query.context,
+        local_only=query.local_only,
+        model=query.model,
     )
     metadata["language"] = language
     metadata["code_length"] = len(query.code)
@@ -840,36 +804,15 @@ def refactor_code(query: CodeQuery):
     )
 
 
-@app.post("/api/ai/generate-tests", response_model=TestGenerationResponse)
-@app.post("/api/ai/generate-tests", response_model=TestGenerationResponse, dependencies=[Depends(enforce_rate_limit)])
 @app.post(
     "/api/ai/generate-tests",
     response_model=TestGenerationResponse,
-    dependencies=[Depends(require_api_key)],
+    dependencies=[Depends(enforce_rate_limit), Depends(require_api_key)],
 )
 async def generate_tests(test_req: TestGeneration):
     """Generate unit test stubs and edge-case templates for submitted code."""
     try:
         return TestGenerationResponse(**_build_test_generation_result(test_req))
-        language = test_req.language.lower()
-        framework = test_req.framework.lower()
-        tests, metadata = generate_test_cases(test_req.code, language, framework, test_req.local_only)
-        tests, metadata = generate_test_cases(
-            test_req.code,
-            language,
-            framework,
-            local_only=test_req.local_only,
-        )
-        metadata["code_length"] = len(test_req.code)
-        metadata["local_only"] = test_req.local_only
-
-        return TestGenerationResponse(
-            tests=tests,
-            count=len(tests),
-            language=language,
-            framework=framework,
-            metadata=metadata,
-        )
     except HTTPException:
         raise
     except Exception as exc:
@@ -914,7 +857,8 @@ def generate_docstrings(request: DocstringRequest):
             detail="No supported functions or classes found.",
         )
 
-    docs, metadata = _enhance_docstrings(request.code, language, style, docs)
+    _ensure_model_allowed(request.model)
+    docs, metadata = _enhance_docstrings(request.code, language, style, docs, model=request.model)
 
     return DocstringResponse(
         docstrings=docs,
@@ -925,45 +869,15 @@ def generate_docstrings(request: DocstringRequest):
     )
 
 
-@app.post("/api/ai/debug", response_model=DebugResponse)
-@app.post("/api/ai/debug", response_model=DebugResponse, dependencies=[Depends(enforce_rate_limit)])
 @app.post(
     "/api/ai/debug",
     response_model=DebugResponse,
-    dependencies=[Depends(require_api_key)],
+    dependencies=[Depends(enforce_rate_limit), Depends(require_api_key)],
 )
 async def debug_code(query: CodeQuery):
     """Analyze code for potential bugs, anti-patterns, and syntax errors."""
     try:
         return DebugResponse(**_build_debug_result(query))
-        language = query.language.lower()
-        details, metadata = find_bugs(query.code, query.query, query.context, language, query.local_only)
-        details, metadata = find_bugs(
-            query.code,
-            query.query,
-            query.context,
-            language,
-            disabled_rules=query.disabled_rules,
-        )
-        issues = [
-            f"[{item.severity.upper()}]"
-            + (f" (Line {item.line})" if item.line else "")
-            + f" {item.message}"
-            + (f" \u2014 Suggestion: {item.suggestion}" if item.suggestion else "")
-            for item in details
-        ]
-        metadata["language"] = language
-        metadata["code_length"] = len(query.code)
-        metadata["local_only"] = query.local_only
-        if query.disabled_rules:
-            metadata["disabled_rules"] = query.disabled_rules
-
-        return DebugResponse(
-            issues=issues,
-            details=details,
-            count=len(details),
-            metadata=metadata,
-        )
     except HTTPException:
         raise
     except Exception as exc:
@@ -1077,16 +991,11 @@ def _format_provider_error(exc: Exception) -> str:
         return "Provider returned an unexpected response format."
     return "Configured provider failed."
 # --- AI Provider Boundary ---
-def _call_llm_provider(prompt: str, local_only: bool = False) -> tuple[Optional[str], Optional[str]]:
-    """Call an optional OpenAI-compatible chat completions endpoint.
-
-    Returns a tuple of ``(response_text, error_message)``.
-    If no API key is configured or local_only is True, returns ``(None, None)``.
 def _is_llm_configured() -> bool:
     """Return True when the active model provider has valid configuration."""
     try:
         return get_model_provider().is_configured()
-    except ProviderError:
+    except _AdapterProviderError:
         return False
 
 class ProviderErrorCategory(str, Enum):
@@ -1166,15 +1075,30 @@ def _stream_event(event: str, data: Any) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
+@app.get(
+    "/api/ai/models",
+    dependencies=[Depends(enforce_rate_limit), Depends(require_api_key)],
+)
+async def list_ai_models():
+    """List AI model identifiers offered by the configured provider (live fetch, cached)."""
+    models, _live = list_provider_models()
+    return {
+        "models": models,
+        "default_model": _default_model_name(),
+        "llm_configured": _is_llm_configured(),
+    }
+
+
 @app.post("/api/ai/explain/stream")
 async def stream_explanation(query: CodeQuery):
     """Stream explanation deltas followed by a complete AIResponse."""
+    _ensure_model_allowed(query.model)
     async def events():
         key = os.getenv("OPENAI_API_KEY", "").strip()
-        model = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip()
+        model = query.model or os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini"
         content = ""
         failure: Optional[ProviderError] = None
-        if key:
+        if key and not query.local_only:
             try:
                 async with httpx.AsyncClient(timeout=20.0) as client:
                     async with client.stream(
@@ -1215,7 +1139,7 @@ async def stream_explanation(query: CodeQuery):
             except Exception as exc:
                 failure = _classify_request_error(exc)
 
-        if key and failure is None:
+        if key and not query.local_only and failure is None:
             analysis = content.strip()
             suggestions = ["Review AI suggestions before applying them to production code."]
             metadata = {"provider": "openai-compatible", "model": model}
@@ -1289,32 +1213,116 @@ async def stream_generate_tests(test_req: TestGeneration):
     )
 
 
-def _call_llm_provider(prompt: str) -> tuple[Optional[str], Optional[ProviderError]]:
-    """Call an optional OpenAI-compatible chat completions endpoint.
+def _default_model_name() -> str:
+    """Return the env-configured default model identifier."""
+    return os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini"
 
-    Returns a tuple of ``(response_text, provider_error)``.
-    If no API key is configured, returns ``(None, None)``.
+
+def _ensure_model_allowed(model: Optional[str]) -> None:
+    """Reject a requested model absent from a successfully fetched live model list."""
+    if not model:
+        return
+    models, live = list_provider_models()
+    if live and model not in models:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown AI model '{model}'. Supported models: {', '.join(models)}.",
+        )
+
+
+def _classify_adapter_error(exc: Exception) -> "ProviderError":
+    """Map an adapter ProviderError (and its cause) to a safe local category."""
+    cause = getattr(exc, "cause", None)
+    if cause is not None:
+        local = _classify_request_error(cause)
+        if local.category is not ProviderErrorCategory.UNKNOWN:
+            return local
+        if isinstance(cause, ValueError) and not isinstance(cause, UnicodeError):
+            return ProviderError(ProviderErrorCategory.INVALID_RESPONSE)
+        return local
+    message = str(exc)
+    if "Malformed provider response" in message or "invalid" in message.lower():
+        return ProviderError(ProviderErrorCategory.INVALID_RESPONSE)
+    if "timed out" in message.lower():
+        return ProviderError(ProviderErrorCategory.TIMEOUT)
+    if "not configured" in message.lower():
+        return ProviderError(ProviderErrorCategory.CONFIGURATION)
+    return ProviderError(ProviderErrorCategory.UNKNOWN)
+
+
+def _provider_error_for_status(status_code: int) -> "ProviderError":
+    if status_code in (401, 403):
+        category = ProviderErrorCategory.AUTHENTICATION
+    elif status_code == 429:
+        category = ProviderErrorCategory.RATE_LIMIT
+    else:
+        category = ProviderErrorCategory.HTTP_ERROR
+    return ProviderError(category, status_code)
+
+
+def _result_content(result: Any) -> str:
+    """Normalize a provider result (str or ProviderResponse) to text."""
+    return result.content if hasattr(result, "content") else str(result)
+
+
+def _result_provider(result: Any) -> str:
+    return getattr(result, "provider", "openai-compatible")
+
+
+def _result_model(result: Any, requested: Optional[str]) -> str:
+    return getattr(result, "model", None) or requested or _default_model_name()
+
+
+def _invoke_provider(
+    prompt: str, local_only: bool = False, model: Optional[str] = None
+) -> tuple[Optional[Any], Optional["ProviderError"]]:
+    """Call _call_llm_provider, tolerating single-argument patched replacements."""
+    try:
+        return _call_llm_provider(prompt, local_only=local_only, model=model)
+    except TypeError:
+        return _call_llm_provider(prompt)  # type: ignore[call-arg]
+
+
+def _call_llm_provider(
+    prompt: str, local_only: bool = False, model: Optional[str] = None
+) -> tuple[Optional[Any], Optional["ProviderError"]]:
+    """Call the configured model provider.
+
+    The default OpenAI-compatible path uses httpx directly so failures can be
+    categorized safely; custom registered providers go through the adapter
+    interface in backend/providers.py. Returns ``(result, None)`` on success
+    (result is str for the default path, ProviderResponse for custom
+    providers), ``(None, None)`` when no provider is configured, or
+    ``(None, ProviderError)`` on failure.
     """
     if local_only:
         return None, None
 
+    provider_name = (os.getenv("DEVFABRIC_PROVIDER", "openai-compatible") or "openai-compatible").strip().lower()
+    if provider_name != "openai-compatible":
+        try:
+            provider = get_model_provider(provider_name)
+        except _AdapterProviderError as exc:
+            return None, _classify_adapter_error(exc)
+        if not provider.is_configured():
+            return None, None
+        try:
+            import inspect as _inspect
+
+            if "model" in _inspect.signature(provider.complete).parameters:
+                return provider.complete(prompt, model=model), None
+            return provider.complete(prompt), None
+        except _AdapterProviderError as exc:
+            return None, _classify_adapter_error(exc)
+        except Exception as exc:  # defensive: never leak provider internals
+            return None, _classify_adapter_error(exc)
+
     api_key = os.getenv("OPENAI_API_KEY", "").strip()
     if not api_key:
         return None, None
-
-def _call_llm_provider(prompt: str) -> tuple[Optional[ProviderResponse], Optional[str]]:
-    """Invoke the configured model provider adapter.
-
-    Returns a tuple of ``(ProviderResponse, error_message)``.
-    If no provider credentials are configured, returns ``(None, None)``.
-    """
+    base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/")
+    effective_model = model or _default_model_name()
     try:
-        provider = get_model_provider()
-    except ProviderError as exc:
-        return None, str(exc)
-
-    return provider.try_complete(prompt)
-
         response = httpx.post(
             f"{base_url}/chat/completions",
             headers={
@@ -1322,7 +1330,7 @@ def _call_llm_provider(prompt: str) -> tuple[Optional[ProviderResponse], Optiona
                 "Content-Type": "application/json",
             },
             json={
-                "model": model,
+                "model": effective_model,
                 "messages": [
                     {
                         "role": "system",
@@ -1342,13 +1350,17 @@ def _call_llm_provider(prompt: str) -> tuple[Optional[ProviderResponse], Optiona
     except Exception as exc:
         return None, _classify_request_error(exc)
 
+    if getattr(response, "status_code", 200) >= 300:
+        return None, _provider_error_for_status(response.status_code)
+
     try:
         content = response.json()["choices"][0]["message"]["content"]
-    except (ValueError, LookupError, TypeError, RecursionError):
+    except Exception:
         content = None
     if not isinstance(content, str) or not content.strip():
         return None, ProviderError(ProviderErrorCategory.INVALID_RESPONSE)
     return content.strip(), None
+
 
 # --- Local Static Analyzers ---
 def _build_python_suggestions(
@@ -1975,41 +1987,30 @@ def analyze_snippet(
     language: str = "python",
     local_only: bool = False,
     disabled_rules: Optional[list[str]] = None,
+    model: Optional[str] = None,
 ) -> tuple[str, list[str], dict[str, Any]]:
     """Analyze code using configured LLM provider or deterministic local analyzer."""
+    provider_error = None
     if not local_only:
         prompt = _explanation_prompt(code, query, context, language)
-        ai_result, provider_error = _call_llm_provider(prompt)
+        ai_result, provider_error = _call_llm_provider(prompt, local_only=local_only, model=model)
         if ai_result:
             return (
-                ai_result,
+                _result_content(ai_result),
                 ["Review AI suggestions before applying them to production code."],
-                {"provider": "openai-compatible", "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini")},
+                {
+                    "provider": _result_provider(ai_result),
+                    "model": _result_model(ai_result, model),
+                    "local_only": local_only,
+                },
             )
-    else:
-        provider_error = None
 
     language = _normalize_language(language)
-    disabled_rules: Optional[list[str]] = None,
-) -> tuple[str, list[str], dict[str, Any]]:
-    """Analyze code using configured LLM provider or deterministic local analyzer."""
-    prompt = _explanation_prompt(code, query, context, language)
-
-    ai_result, provider_error = _call_llm_provider(prompt, local_only=local_only)
-    if ai_result:
-        return (
-            ai_result.content,
-            ["Review AI suggestions before applying them to production code."],
-            {"provider": "openai-compatible", "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"), "local_only": local_only},
-            {"provider": ai_result.provider, "model": ai_result.model},
-        )
-
     disabled = set(disabled_rules or ())
     if language == "python":
-        analysis, suggestions = _explain_python_locally(code, query, context)
+        analysis, suggestions = _explain_python_locally(code, query, context, disabled_rules=disabled)
     elif language in {"typescript", "tsx"}:
         analysis, suggestions = explain_typescript(code, query, context, language=language)
-        analysis, suggestions = _explain_python_locally(code, query, context, disabled_rules=disabled)
     elif language == "java":
         analysis, suggestions = _explain_java_locally(code, query, context)
     elif language == "cpp":
@@ -2021,16 +2022,9 @@ def analyze_snippet(
 
     metadata: dict[str, Any] = {"provider": "local-analyzer", "local_only": local_only}
     if provider_error and not local_only:
-    metadata: dict[str, Any] = {"provider": "local-analyzer"}
-    if provider_error:
         metadata["fallback"] = True
-        metadata["provider_error"] = provider_error
-        analysis += f"\n\n> Note: {provider_error} (fell back to the local static analyzer)."
         metadata.update(provider_error.as_metadata())
-        analysis += (
-            "\n\n> Note: Configured LLM provider was unreachable; "
-            "fell back to the local static analyzer."
-        )
+        analysis += "\n\n> Note: Configured LLM provider was unreachable; fell back to the local static analyzer."
 
     return analysis, suggestions, metadata
 
@@ -2039,6 +2033,8 @@ def refactor_snippet(
     code: str,
     language: str,
     context: str,
+    local_only: bool = False,
+    model: Optional[str] = None,
 ) -> tuple[list[str], Optional[str], dict[str, Any]]:
     """Suggest improvements using the provider or local analyzer."""
     prompt = (
@@ -2052,10 +2048,10 @@ def refactor_snippet(
         f"Source code:\n```{language}\n{code}\n```"
     )
 
-    result, provider_error = _call_llm_provider(prompt)
+    result, provider_error = _invoke_provider(prompt, local_only=local_only, model=model)
     if result:
         try:
-            content = result.strip()
+            content = _result_content(result).strip()
             if content.startswith("```") and content.endswith("```"):
                 content = content.split("\n", 1)[-1].removesuffix("```")
 
@@ -2078,7 +2074,11 @@ def refactor_snippet(
             return (
                 suggestions,
                 refactored_code,
-                {"provider": "openai-compatible"},
+                {
+                    "provider": _result_provider(result),
+                    "model": _result_model(result, model),
+                    "local_only": local_only,
+                },
             )
         except ValueError:
             provider_error = "Invalid provider response."
@@ -2090,16 +2090,17 @@ def refactor_snippet(
             code, "refactor", context, language
         )
 
-    metadata: dict[str, Any] = {"provider": "local-analyzer"}
+    metadata: dict[str, Any] = {"provider": "local-analyzer", "local_only": local_only}
     if provider_error:
         metadata["fallback"] = True
+        if hasattr(provider_error, "as_metadata"):
+            metadata.update(provider_error.as_metadata())
+        else:
+            metadata["provider_error"] = str(provider_error)
 
     return suggestions, None, metadata
 
 
-def generate_test_cases(code: str, language: str, framework: str) -> tuple[list[str], dict[str, Any]]:
-def generate_test_cases(code: str, language: str, framework: str, local_only: bool = False) -> tuple[list[str], dict[str, Any]]:
-    """Generate unit test stubs using AST (Python) or regex patterns (JS/TS)."""
 def _mask_js_ts_comments_and_strings(code: str) -> str:
     """Replace JS/TS comments and literal text with spaces while preserving offsets."""
     return mask_comments_and_strings(code)
@@ -2408,39 +2409,23 @@ def generate_test_cases(
     language: str,
     framework: str,
     local_only: bool = False,
+    model: Optional[str] = None,
 ) -> tuple[list[str], dict[str, Any]]:
     """Generate unit test stubs using AST (Python) or regex patterns (JS/TS)."""
-def generate_test_cases(code: str, language: str, framework: str) -> tuple[list[str], dict[str, Any]]:
-    """Generate unit test stubs using AST (Python/TS) or regex patterns (JS)."""
-    prompt = (
-        f"Generate concise, runnable {framework} unit tests (including edge cases) "
-        f"for the following {language} code. Return only clean code blocks.\n\n"
-        f"```{language}\n{code[:6000]}\n```"
-    )
-    ai_result, provider_error = _call_llm_provider(prompt, local_only=local_only)
-    if ai_result:
-        return [ai_result], {
-            "provider": "openai-compatible",
-            "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-            "local_only": local_only,
-        return [ai_result.content], {
-            "provider": ai_result.provider,
-            "model": ai_result.model,
-        }
+    provider_error = None
     if not local_only:
         prompt = (
             f"Generate concise, runnable {framework} unit tests (including edge cases) "
             f"for the following {language} code. Return only clean code blocks.\n\n"
             f"```{language}\n{code[:6000]}\n```"
         )
-        ai_result, provider_error = _call_llm_provider(prompt)
+        ai_result, provider_error = _call_llm_provider(prompt, local_only=local_only, model=model)
         if ai_result:
-            return [ai_result], {
-                "provider": "openai-compatible",
-                "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+            return [_result_content(ai_result)], {
+                "provider": _result_provider(ai_result),
+                "model": _result_model(ai_result, model),
+                "local_only": local_only,
             }
-    else:
-        provider_error = None
 
     language = _normalize_language(language)
     tests: list[str] = []
@@ -2537,10 +2522,7 @@ def generate_test_cases(code: str, language: str, framework: str) -> tuple[list[
 
     metadata: dict[str, Any] = {"provider": "local-analyzer", "local_only": local_only}
     if provider_error and not local_only:
-    metadata: dict[str, Any] = {"provider": "local-analyzer"}
-    if provider_error:
         metadata["fallback"] = True
-        metadata["provider_error"] = provider_error
         metadata.update(provider_error.as_metadata())
     return tests, metadata
 
@@ -2695,6 +2677,7 @@ def _enhance_docstrings(
     language: str,
     style: str,
     docs: list[GeneratedDocstring],
+    model: Optional[str] = None,
 ) -> tuple[list[GeneratedDocstring], dict[str, Any]]:
     """Enhance local templates when a provider is available."""
     metadata: dict[str, Any] = {"provider": "local-analyzer"}
@@ -2712,10 +2695,10 @@ def _enhance_docstrings(
         f"Source code:\n{code}"
     )
 
-    result, _ = _call_llm_provider(prompt)
+    result, _err = _invoke_provider(prompt, model=model)
     if result:
         try:
-            content = result.strip()
+            content = _result_content(result).strip()
             if content.startswith("```") and content.endswith("```"):
                 content = content.split("\n", 1)[-1].removesuffix("```")
 
@@ -2735,7 +2718,7 @@ def _enhance_docstrings(
                 elif not (text.startswith("/**") and text.endswith("*/")):
                     raise ValueError("Expected a JSDoc comment.")
 
-            return generated, {"provider": "openai-compatible"}
+            return generated, {"provider": _result_provider(result), "model": _result_model(result, model)}
         except ValueError:
             pass
 
@@ -2743,131 +2726,51 @@ def _enhance_docstrings(
     return docs, metadata
 
 
-def find_bugs(
-    code: str,
-    query: str,
-    context: str,
-    language: str = "python",
-    local_only: bool = False,
-    *,
-    registry: Optional[RuleRegistry] = None,
-    rule_ids: Optional[Iterable[str]] = None,
-    exclude_rule_ids: Optional[Iterable[str]] = None,
-) -> tuple[list[DebugIssue], dict[str, Any]]:
-    """Detect potential bugs, anti-patterns, and syntax errors using the rule registry."""
-    active_registry = registry or default_registry
-    findings = active_registry.run(
-        code,
-        language=language,
-        query=query,
-        context=context,
-        rule_ids=rule_ids,
-        exclude_rule_ids=exclude_rule_ids,
+_REGISTRY_RULE_TO_SHORT: dict[str, str] = {
+    "python.bare-except": "bare-except",
+    "python.silent-except": "silent-except",
+    "python.mutable-default-arg": "mutable-default",
+    "python.dangerous-eval-exec": "eval-exec",
+    "python.print-call": "print-call",
+    "python.none-comparison": "none-comparison",
+    "generic.loose-equality": "loose-equality",
+    "generic.eval-call": "eval-exec",
+    "generic.console-log": "console-log",
+}
+_DISABLED_RULE_REGISTRY_IDS: dict[str, set[str]] = {}
+for _rid, _short in _REGISTRY_RULE_TO_SHORT.items():
+    _DISABLED_RULE_REGISTRY_IDS.setdefault(_short, set()).add(_rid)
+
+
+def _debug_issue_from_finding(finding: Any) -> DebugIssue:
+    return DebugIssue(
+        rule_id=finding.rule_id,
+        severity=finding.severity,
+        message=finding.message,
+        line=finding.line,
+        suggestion=finding.suggestion,
+        rule=_REGISTRY_RULE_TO_SHORT.get(finding.rule_id, finding.rule_id),
     )
-    details = [
-        DebugIssue(
-            rule_id=finding.rule_id,
-            severity=finding.severity,
-            message=finding.message,
-            line=finding.line,
-            suggestion=finding.suggestion,
-        )
-        for finding in findings
-    ]
-    disabled_rules: Optional[list[str]] = None,
-) -> tuple[list[DebugIssue], dict[str, Any]]:
-    """Detect potential bugs, anti-patterns, and syntax errors."""
-    language = _normalize_language(language)
-    disabled = set(disabled_rules or ())
+
+
+def _ts_issue_disabled(issue: DebugIssue, disabled: set[str]) -> bool:
+    message = issue.message.lower()
+    if "console.log" in message and "console-log" in disabled:
+        return True
+    if "loose equality" in message and "loose-equality" in disabled:
+        return True
+    if "eval()" in message and "eval-exec" in disabled:
+        return True
+    return False
+
+
+def _find_bugs_manual_branch(
+    language: str, code: str, disabled: Optional[set[str]] = None
+) -> list[DebugIssue]:
+    """Manual checks for languages without registry coverage (java/cpp/go/javascript)."""
+    disabled = disabled or set()
     details: list[DebugIssue] = []
-
-    if language == "python":
-        try:
-            tree = ast.parse(code)
-            for node in ast.walk(tree):
-                if isinstance(node, ast.ExceptHandler):
-                    if node.type is None and "bare-except" not in disabled:
-                        details.append(
-                            DebugIssue(
-                                severity="warning",
-                                message="Bare `except:` clause catches system exits and keyboard interrupts.",
-                                line=node.lineno,
-                                suggestion="Catch a specific exception type (e.g., `except ValueError:`).",
-                                rule="bare-except",
-                            )
-                        )
-                    if (
-                        len(node.body) == 1
-                        and isinstance(node.body[0], ast.Pass)
-                        and "silent-except" not in disabled
-                    ):
-                        details.append(
-                            DebugIssue(
-                                severity="warning",
-                                message="Exception handler silently ignores errors with `pass`.",
-                                line=node.lineno,
-                                suggestion="Log the error or handle it explicitly instead of swallowing it.",
-                                rule="silent-except",
-                            )
-                        )
-
-                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and "mutable-default" not in disabled:
-                    for default in [*node.args.defaults, *node.args.kw_defaults]:
-                        if isinstance(default, (ast.List, ast.Dict, ast.Set)):
-                            details.append(
-                                DebugIssue(
-                                    severity="warning",
-                                    message=f"Mutable default argument in function `{node.name}`.",
-                                    line=node.lineno,
-                                    suggestion="Default to `None` and initialize the container inside the function body.",
-                                    rule="mutable-default",
-                                )
-                            )
-
-                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-                    if node.func.id in {"eval", "exec"} and "eval-exec" not in disabled:
-                        details.append(
-                            DebugIssue(
-                                severity="error",
-                                message=f"Use of `{node.func.id}()` can execute arbitrary code.",
-                                line=node.lineno,
-                                suggestion="Replace with safe parsing (e.g., `ast.literal_eval()` or explicit mapping).",
-                                rule="eval-exec",
-                            )
-                        )
-                    elif node.func.id == "print" and "logging" not in code and "print-call" not in disabled:
-                        details.append(
-                            DebugIssue(
-                                severity="info",
-                                message="Found `print()` call in source code.",
-                                line=node.lineno,
-                                suggestion="Consider using the `logging` module for configurable log levels.",
-                                rule="print-call",
-                            )
-                        )
-
-                if isinstance(node, ast.Compare) and "none-comparison" not in disabled:
-                    for op, comparator in zip(node.ops, node.comparators):
-                        if isinstance(op, (ast.Eq, ast.NotEq)) and isinstance(comparator, ast.Constant) and comparator.value is None:
-                            details.append(
-                                DebugIssue(
-                                    severity="info",
-                                    message="Comparing directly with `None` using `==` or `!=`.",
-                                    line=node.lineno,
-                                    suggestion="Use `is None` or `is not None` (PEP 8).",
-                                    rule="none-comparison",
-                                )
-                            )
-        except SyntaxError as exc:
-            details.append(
-                DebugIssue(
-                    severity="error",
-                    message=f"SyntaxError: {exc.msg}",
-                    line=exc.lineno,
-                    suggestion="Check punctuation, matching brackets, colons, and indentation near this line.",
-                )
-            )
-    elif language == "java":
+    if language == "java":
         for idx, line in enumerate(code.splitlines(), start=1):
             if re.search(r'==\s*"|"\s*==|!=\s*"|"\s*!=', line):
                 details.append(
@@ -2974,9 +2877,7 @@ def find_bugs(
                         suggestion="Use `log` or `log/slog` for structured logging.",
                     )
                 )
-    elif language in {"typescript", "tsx"}:
-        details = [DebugIssue(**issue) for issue in debug_typescript(code, language=language)]
-    else:
+    elif language == "javascript":
         tokens = [token for token in tokenize(code) if token.kind != "comment"]
         for idx, token in enumerate(tokens):
             if "loose-equality" not in disabled and token.kind == "punctuator" and token.value in ("==", "!="):
@@ -3016,7 +2917,6 @@ def find_bugs(
                             rule="console-log",
                         )
                     )
-
         for error in analyze_structure(code).errors:
             details.append(
                 DebugIssue(
@@ -3026,13 +2926,60 @@ def find_bugs(
                     suggestion="Check for missing or extra brackets, braces, or parentheses.",
                 )
             )
+    return details
+
+
+def find_bugs(
+    code: str,
+    query: str,
+    context: str,
+    language: str = "python",
+    local_only: bool = False,
+    *,
+    disabled_rules: Optional[Iterable[str]] = None,
+    registry: Optional[RuleRegistry] = None,
+    rule_ids: Optional[Iterable[str]] = None,
+    exclude_rule_ids: Optional[Iterable[str]] = None,
+) -> tuple[list[DebugIssue], dict[str, Any]]:
+    """Detect potential bugs, anti-patterns, and syntax errors.
+
+    Python/JavaScript use the rule registry (with short ``disabled_rules``
+    identifiers mapped to registry ids); TypeScript uses the parser-backed
+    analyzer; Java/C++/Go use the manual checks above. A custom ``registry``
+    may be supplied by callers/tests.
+    """
+    language = _normalize_language(language)
+    disabled = set(disabled_rules or ())
+    active_registry = registry or default_registry
+    details: list[DebugIssue] = []
+
+    if registry is not None:
+        findings = active_registry.run(
+            code, language=language, query=query, context=context,
+            rule_ids=rule_ids, exclude_rule_ids=exclude_rule_ids,
+        )
+        details = [_debug_issue_from_finding(f) for f in findings]
+    elif language in {"typescript", "tsx"}:
+        for issue in debug_typescript(code, language=language):
+            details.append(DebugIssue(**issue))
+        if disabled:
+            details = [d for d in details if not _ts_issue_disabled(d, disabled)]
+    elif language in {"java", "cpp", "go", "javascript"}:
+        details = _find_bugs_manual_branch(language, code, disabled=disabled)
+    else:
+        exclude: set[str] = set(exclude_rule_ids or ())
+        for short_id in disabled:
+            exclude.update(_DISABLED_RULE_REGISTRY_IDS.get(short_id, set()))
+        findings = active_registry.run(
+            code, language=language, query=query, context=context,
+            rule_ids=rule_ids, exclude_rule_ids=exclude or None,
+        )
+        details = [_debug_issue_from_finding(f) for f in findings]
 
     metadata: dict[str, Any] = {"provider": "local-analyzer", "local_only": local_only}
     if not details:
         metadata["summary"] = "No obvious static issues detected."
-
     return details, metadata
-
 
 def _extract_imports(language: str, content: str) -> list[str]:
     """Return the import modules/statements declared in a file."""

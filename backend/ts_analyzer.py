@@ -52,6 +52,17 @@ class FunctionInfo:
 
 
 @dataclass
+class MethodInfo:
+    """Extracted TypeScript class method with visibility/async/static modifiers."""
+
+    name: str
+    is_async: bool = False
+    is_static: bool = False
+    is_abstract: bool = False
+    accessibility: str = ""  # "public", "private", "protected", or "" (implicit public)
+
+
+@dataclass
 class ClassInfo:
     """Extracted TypeScript class declaration."""
 
@@ -60,6 +71,7 @@ class ClassInfo:
     methods: list[str] = field(default_factory=list)
     is_abstract: bool = False
     is_exported: bool = False
+    method_details: list[MethodInfo] = field(default_factory=list)
 
 
 @dataclass
@@ -206,13 +218,33 @@ def _extract_class_details(node: Node, is_exported: bool) -> ClassInfo | None:
         c.type == "abstract" for c in node.children
     )
     methods: list[str] = []
+    method_details: list[MethodInfo] = []
     body = node.child_by_field_name("body")
     if body is not None:
         for member in body.named_children:
             if member.type == "method_definition":
                 m_name = member.child_by_field_name("name")
                 if m_name is not None:
-                    methods.append(_node_text(m_name))
+                    method_name = _node_text(m_name)
+                    methods.append(method_name)
+                    modifier_types = {child.type for child in member.children}
+                    accessibility = next(
+                        (m for m in ("public", "private", "protected") if m in modifier_types), ""
+                    )
+                    if not accessibility:
+                        for child in member.children:
+                            if child.type == "accessibility_modifier":
+                                accessibility = _node_text(child).strip()
+                                break
+                    method_details.append(
+                        MethodInfo(
+                            name=method_name,
+                            is_async="async" in modifier_types,
+                            is_static="static" in modifier_types,
+                            is_abstract="abstract" in modifier_types,
+                            accessibility=accessibility,
+                        )
+                    )
 
     return ClassInfo(
         name=name,
@@ -220,6 +252,7 @@ def _extract_class_details(node: Node, is_exported: bool) -> ClassInfo | None:
         methods=methods,
         is_abstract=is_abstract,
         is_exported=is_exported,
+        method_details=method_details,
     )
 
 
@@ -502,6 +535,36 @@ def generate_typescript_tests(
         )
 
     for cls in summary.classes[:4]:
+        public_methods = [
+            method
+            for method in cls.method_details
+            if method.name != "constructor"
+            and not method.name.startswith("#")
+            and not method.is_abstract
+            and method.accessibility not in ("private", "protected")
+        ]
+        if public_methods:
+            for method in public_methods[:6]:
+                async_kw = "async " if method.is_async else ""
+                await_kw = "await " if method.is_async else ""
+                target = (
+                    f"{cls.name}.{method.name}"
+                    if method.is_static
+                    else f"instance.{method.name}"
+                )
+                tests.append(
+                    f"describe('{cls.name}.{method.name}', () => {{\n"
+                    f"  it('handles expected input', {async_kw}() => {{\n"
+                    f"    // TODO: call {await_kw}{target}(...) and assert output\n"
+                    f"    expect(true).toBe(true);\n"
+                    f"  }});\n\n"
+                    f"  it('handles edge cases', {async_kw}() => {{\n"
+                    f"    // TODO: test empty, null, or invalid inputs\n"
+                    f"    expect(true).toBe(true);\n"
+                    f"  }});\n"
+                    f"}});"
+                )
+            continue
         if cls.is_abstract:
             continue
         tests.append(

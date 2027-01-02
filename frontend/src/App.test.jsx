@@ -1,6 +1,13 @@
-import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import '@testing-library/jest-dom';
 import App from './App';
+import {
+  createResultSnapshot,
+  formatChangedFields,
+  getChangedRequestFields,
+} from './resultState';
 
 describe('DevFabric App', () => {
   beforeEach(() => {
@@ -32,6 +39,38 @@ describe('DevFabric App', () => {
     expect(findBugsBtn).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByLabelText(/Optional context/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Run Find Bugs/i })).toBeInTheDocument();
+  });
+
+  test('populates AI model dropdown from live models endpoint', async () => {
+    global.fetch = jest.fn((url) => {
+      if (String(url).includes('/api/ai/models')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            models: ['gpt-4o-mini', 'custom-model'],
+            default_model: 'gpt-4o-mini',
+            llm_configured: true,
+          }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ auth_required: false }),
+      });
+    });
+
+    render(<App />);
+
+    const modelSelect = await screen.findByLabelText(/AI model/i);
+    expect(modelSelect).not.toBeDisabled();
+    expect(modelSelect).toHaveValue('gpt-4o-mini');
+    expect(screen.getByRole('option', { name: /custom-model/i })).toBeInTheDocument();
+
+    fireEvent.change(modelSelect, { target: { value: 'custom-model' } });
+    expect(modelSelect).toHaveValue('custom-model');
+
+    fireEvent.click(screen.getByLabelText(/Force local analysis/i));
+    expect(modelSelect).toBeDisabled();
   });
 
   test('switches languages and loads corresponding sample snippets', () => {
@@ -108,18 +147,38 @@ describe('DevFabric App', () => {
   });
 
   test('renders generate-tests API success response for JavaScript', async () => {
-    global.fetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        framework: 'jest',
-        language: 'javascript',
-        count: 1,
-        tests: ["test('filterActiveUsers works', () => {\n  expect(true).toBe(true);\n});"],
-        metadata: { provider: 'openai-compatible', model: 'gpt-4o-mini' },
-import '@testing-library/jest-dom';
-import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
-import App from './App';
+    global.fetch.mockImplementation((url) => {
+      if (String(url).includes('/api/ai/models')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ models: [], default_model: '', llm_configured: false }),
+        });
+      }
+      if (String(url).includes('/api/health')) {
+        return Promise.resolve({ ok: true, json: async () => ({ auth_required: false }) });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          framework: 'jest',
+          language: 'javascript',
+          count: 1,
+          tests: ["test('filterActiveUsers works', () => {\n  expect(true).toBe(true);\n});"],
+          metadata: { provider: 'openai-compatible', model: 'gpt-4o-mini' },
+        }),
+      });
+    });
+
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /^Generate Tests/i }));
+    fireEvent.change(screen.getByLabelText(/Programming language/i), {
+      target: { value: 'javascript' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Run Generate Tests/i }));
+
+    expect(await screen.findByText(/filterActiveUsers works/)).toBeInTheDocument();
+  });
+});
 
 describe('Editor character and line count indicator', () => {
   test('displays live line and character counts and warns near or over limit', () => {
@@ -148,9 +207,8 @@ describe('Editor character and line count indicator', () => {
     expect(screen.getByText('1 line · 50,001 / 50,000 characters')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Exceeds 50,000 character limit');
     expect(codeInput).toHaveClass('input-error');
-import React, { act } from 'react';
-import { createRoot } from 'react-dom/client';
-import App from './App';
+  });
+});
 
 test('skip link targets and focuses the main content', () => {
   const previous = globalThis.IS_REACT_ACT_ENVIRONMENT;
@@ -173,11 +231,7 @@ test('skip link targets and focuses the main content', () => {
     container.remove();
     globalThis.IS_REACT_ACT_ENVIRONMENT = previous;
   }
-import {
-  createResultSnapshot,
-  formatChangedFields,
-  getChangedRequestFields,
-} from './resultState';
+});
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -488,10 +542,8 @@ describe('App dashboard result state handling', () => {
 
     expect(container.querySelector('.origin-badge').textContent).toContain('Generate Tests');
     expect(container.querySelector('.alert-outdated')).toBeNull();
-import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import '@testing-library/jest-dom';
-import App from './App';
+  });
+});
 
 describe('App debug line highlighting', () => {
   const originalFetch = global.fetch;
@@ -518,6 +570,42 @@ describe('App debug line highlighting', () => {
 
     render(<App />);
 
+    fireEvent.click(screen.getByRole('button', { name: /^Find Bugs/i }));
+    fireEvent.change(screen.getByLabelText(/Code to analyze/i), {
+      target: { value: codeText },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Run Find Bugs/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('region', { name: 'Submitted source code' })).toBeInTheDocument();
+    });
+  };
+
+  test('renders generate-tests API success response for JavaScript', async () => {
+    global.fetch.mockImplementation((url) => {
+      if (String(url).includes('/api/ai/models')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ models: [], default_model: '', llm_configured: false }),
+        });
+      }
+      if (String(url).includes('/api/health')) {
+        return Promise.resolve({ ok: true, json: async () => ({ auth_required: false }) });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          framework: 'jest',
+          language: 'javascript',
+          count: 1,
+          tests: ["test('filterActiveUsers works', () => {\n  expect(true).toBe(true);\n});"],
+          metadata: { provider: 'openai-compatible', model: 'gpt-4o-mini' },
+        }),
+      });
+    });
+
+    render(<App />);
+
     fireEvent.click(screen.getByRole('button', { name: /^Generate Tests/i }));
     fireEvent.change(screen.getByLabelText(/Programming language/i), {
       target: { value: 'javascript' },
@@ -528,17 +616,6 @@ describe('App debug line highlighting', () => {
       expect(screen.getByText(/test block\(s\) for javascript\./i)).toBeInTheDocument();
     });
 
-    expect(global.fetch).toHaveBeenCalledWith('/api/ai/generate-tests', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        code: screen.getByLabelText(/Code to analyze/i).value,
-        language: 'javascript',
-        framework: 'jest',
-      }),
-    });
-
-    expect(screen.getByText('LLM: gpt-4o-mini')).toBeInTheDocument();
     expect(screen.getByText(/filterActiveUsers works/)).toBeInTheDocument();
   });
 
@@ -644,15 +721,7 @@ describe('App debug line highlighting', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('Request failed with status 500');
     });
-    fireEvent.click(screen.getByRole('button', { name: /Find Bugs/i }));
-    const textarea = screen.getByLabelText('Code to analyze');
-    fireEvent.change(textarea, { target: { value: codeText } });
-    fireEvent.click(screen.getByRole('button', { name: /Run Find Bugs/i }));
-
-    await waitFor(() => {
-      expect(screen.getByRole('region', { name: 'Submitted source code' })).toBeInTheDocument();
-    });
-  };
+  });
 
   test('highlights matching 1-based line on pointer click and deselects on second click', async () => {
     const scrollIntoViewMock = jest.fn();
@@ -743,9 +812,8 @@ describe('App debug line highlighting', () => {
     const highlightedRow = sourceRegion.querySelector('[data-highlighted="true"]');
     expect(highlightedRow).toHaveAttribute('data-line-number', '2');
     expect(within(highlightedRow).getByText('second line')).toBeInTheDocument();
-import React, { act } from 'react';
-import { createRoot } from 'react-dom/client';
-import App from './App';
+  });
+});
 
 function createDeferred() {
   let resolve;

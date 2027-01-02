@@ -6,7 +6,9 @@ and error handling from FastAPI route handlers and local static analyzers.
 
 from __future__ import annotations
 
+import inspect
 import os
+import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -91,7 +93,9 @@ class ModelProvider(ABC):
         """Return the active model identifier for metadata reporting."""
 
     @abstractmethod
-    def build_request(self, prompt: str, system_prompt: str = DEFAULT_SYSTEM_PROMPT) -> dict[str, Any]:
+    def build_request(
+        self, prompt: str, system_prompt: str = DEFAULT_SYSTEM_PROMPT, model: Optional[str] = None
+    ) -> dict[str, Any]:
         """Construct the provider-specific request payload."""
 
     @abstractmethod
@@ -99,13 +103,24 @@ class ModelProvider(ABC):
         """Extract and validate completion text from a raw provider payload."""
 
     @abstractmethod
-    def complete(self, prompt: str, system_prompt: str = DEFAULT_SYSTEM_PROMPT) -> ProviderResponse:
+    def complete(
+        self, prompt: str, system_prompt: str = DEFAULT_SYSTEM_PROMPT, model: Optional[str] = None
+    ) -> ProviderResponse:
         """Execute a completion request or raise ProviderError on failure."""
+
+    def list_models(self) -> list[str]:
+        """Return model identifiers offered by this provider.
+
+        Default implementation reports only the configured model; providers
+        with a models endpoint should override.
+        """
+        return [self.model_name] if self.is_configured() else []
 
     def try_complete(
         self,
         prompt: str,
         system_prompt: str = DEFAULT_SYSTEM_PROMPT,
+        model: Optional[str] = None,
     ) -> tuple[Optional[ProviderResponse], Optional[str]]:
         """Invoke the provider safely for optional fallback workflows.
 
@@ -116,9 +131,18 @@ class ModelProvider(ABC):
             return None, None
 
         try:
-            return self.complete(prompt, system_prompt=system_prompt), None
+            return _complete_with_model(self, prompt, system_prompt, model), None
         except ProviderError as exc:
             return None, str(exc)
+
+
+def _complete_with_model(
+    provider: "ModelProvider", prompt: str, system_prompt: str, model: Optional[str]
+) -> ProviderResponse:
+    """Call ``complete`` passing ``model`` only if the implementation accepts it."""
+    if "model" in inspect.signature(provider.complete).parameters:
+        return provider.complete(prompt, system_prompt=system_prompt, model=model)
+    return provider.complete(prompt, system_prompt=system_prompt)
 
 
 class OpenAICompatibleProvider(ModelProvider):
@@ -148,10 +172,12 @@ class OpenAICompatibleProvider(ModelProvider):
             "Content-Type": "application/json",
         }
 
-    def build_request(self, prompt: str, system_prompt: str = DEFAULT_SYSTEM_PROMPT) -> dict[str, Any]:
+    def build_request(
+        self, prompt: str, system_prompt: str = DEFAULT_SYSTEM_PROMPT, model: Optional[str] = None
+    ) -> dict[str, Any]:
         """Construct an OpenAI-compatible chat completions request body."""
         return {
-            "model": self.config.model,
+            "model": model or self.config.model,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": prompt},
@@ -198,7 +224,61 @@ class OpenAICompatibleProvider(ModelProvider):
 
         return content.strip()
 
-    def complete(self, prompt: str, system_prompt: str = DEFAULT_SYSTEM_PROMPT) -> ProviderResponse:
+    def fetch_models(self) -> list[str]:
+        """Fetch model identifiers from the provider's ``GET /models`` endpoint.
+
+        Raises ProviderError on any transport/HTTP/shape failure.
+        """
+        if not self.is_configured():
+            raise ProviderError(
+                "Provider is not configured: missing API key.",
+                provider=self.provider_name,
+            )
+        try:
+            response = httpx.get(
+                f"{self.config.base_url.rstrip('/')}/models",
+                headers=self.build_headers(),
+                timeout=self.config.timeout_seconds,
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except httpx.HTTPError as exc:
+            raise ProviderError(
+                f"Provider models request failed: {exc}",
+                provider=self.provider_name,
+                cause=exc,
+            ) from exc
+        except ValueError as exc:
+            raise ProviderError(
+                "Provider returned invalid JSON.",
+                provider=self.provider_name,
+                cause=exc,
+            ) from exc
+        if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+            raise ProviderError(
+                "Malformed provider response: expected a 'data' list.",
+                provider=self.provider_name,
+            )
+        ids: list[str] = []
+        for entry in payload["data"]:
+            if isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"].strip():
+                if entry["id"] not in ids:
+                    ids.append(entry["id"])
+        return ids
+
+    def list_models(self) -> list[str]:
+        """Live model list with this provider's default model first; falls back to it on failure."""
+        if not self.is_configured():
+            return []
+        try:
+            ids = self.fetch_models()
+        except ProviderError:
+            return [self.model_name]
+        return [self.model_name] + [m for m in ids if m != self.model_name]
+
+    def complete(
+        self, prompt: str, system_prompt: str = DEFAULT_SYSTEM_PROMPT, model: Optional[str] = None
+    ) -> ProviderResponse:
         """Send a chat completion request to the configured OpenAI-compatible endpoint."""
         if not self.is_configured():
             raise ProviderError(
@@ -206,11 +286,12 @@ class OpenAICompatibleProvider(ModelProvider):
                 provider=self.provider_name,
             )
 
+        effective_model = model or self.config.model
         try:
             response = httpx.post(
                 self.build_endpoint(),
                 headers=self.build_headers(),
-                json=self.build_request(prompt, system_prompt=system_prompt),
+                json=self.build_request(prompt, system_prompt=system_prompt, model=effective_model),
                 timeout=self.config.timeout_seconds,
             )
             response.raise_for_status()
@@ -245,8 +326,37 @@ class OpenAICompatibleProvider(ModelProvider):
         return ProviderResponse(
             content=content,
             provider=self.provider_name,
-            model=self.model_name,
+            model=effective_model,
         )
+
+
+MODELS_CACHE_TTL_SECONDS = 60.0
+_models_cache: dict[str, tuple[float, tuple[str, ...]]] = {}
+
+
+def list_provider_models(config: Optional[ProviderConfig] = None) -> tuple[list[str], bool]:
+    """Return ``(models, live)`` for the configured OpenAI-compatible provider.
+
+    Successful live fetches are cached for ``MODELS_CACHE_TTL_SECONDS`` per
+    base URL. When no key is configured or the fetch fails, returns
+    ``([default_model], False)`` so callers can degrade gracefully and skip
+    allowlist validation against an unverified list.
+    """
+    cfg = config if config is not None else ProviderConfig.from_env()
+    if not cfg.is_configured():
+        return [cfg.model], False
+    key = cfg.base_url
+    now = time.monotonic()
+    cached = _models_cache.get(key)
+    if cached is not None and now - cached[0] < MODELS_CACHE_TTL_SECONDS:
+        return list(cached[1]), True
+    try:
+        ids = OpenAICompatibleProvider(cfg).fetch_models()
+    except ProviderError:
+        return [cfg.model], False
+    models = [cfg.model] + [m for m in ids if m != cfg.model]
+    _models_cache[key] = (now, tuple(models))
+    return models, True
 
 
 _PROVIDER_REGISTRY: dict[str, Callable[[], ModelProvider]] = {

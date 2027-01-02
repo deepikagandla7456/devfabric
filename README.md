@@ -261,6 +261,7 @@ Press **Ctrl+C** in each terminal to stop its service independently.
 | `GET` | `/` | Service information and endpoint list |
 | `GET` | `/api/health` | Health and version information |
 | `GET` | `/api/ai/capabilities` | Supported languages, operations, and test frameworks |
+| `GET` | `/api/ai/models` | AI model identifiers offered by the configured provider (live list, cached 60s) |
 | `POST` | `/api/ai/explain` | Explain code and return quality suggestions |
 | `POST` | `/api/ai/explain/stream` | Stream explanation text as server-sent events |
 | `POST` | `/api/ai/debug` | Report selected potential issues |
@@ -270,6 +271,10 @@ Press **Ctrl+C** in each terminal to stop its service independently.
 | `POST` | `/api/ai/docstring` | Generate Python docstrings and JSDoc comments |
 
 The API accepts Python, JavaScript, and TypeScript code. See `/docs` for request and response schemas.
+
+### AI model selection
+
+`GET /api/ai/models` returns `{models, default_model, llm_configured}`. The list is fetched live from the configured provider's `GET /models` endpoint (cached server-side for 60 seconds), with the env-configured `OPENAI_MODEL` first; when no provider key is configured or the fetch fails, the list is just `[OPENAI_MODEL]`. The dashboard dropdown is populated from this endpoint and is disabled when local analysis is forced or no LLM is configured. Any analysis request may carry an optional `model` field (explain, generate-tests, refactor, docstring, streaming variants, and background jobs); omitted means the env default. When a live model list was fetched successfully, selecting a model that is not in it returns `422`. The effective model is echoed as `metadata.model`. Note some OpenAI-compatible providers return non-chat models from `/models`; selecting one surfaces as a provider error with local-analyzer fallback.
 
 The refactoring endpoint returns local suggestions without an API key.
 When a configured LLM provider returns a valid response, it also includes
