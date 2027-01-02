@@ -6,6 +6,14 @@ from backend.analyzer.cache import (
     CacheStats,
     compute_content_hash,
 )
+from backend.analyzer.collab_review import (
+    Annotation,
+    Participant,
+    Reply,
+    ReviewEvent,
+    ReviewSession,
+    ReviewSessionManager,
+)
 from backend.analyzer.registry import (
     AnalysisContext,
     AnalyzerRule,
@@ -24,10 +32,16 @@ __all__ = [
     "AnalysisCache",
     "AnalysisContext",
     "AnalyzerRule",
+    "Annotation",
     "BUILTIN_RULES",
     "CacheEntry",
     "CacheStats",
     "Finding",
+    "Participant",
+    "Reply",
+    "ReviewEvent",
+    "ReviewSession",
+    "ReviewSessionManager",
     "RuleCheck",
     "RuleRegistry",
     "Severity",
