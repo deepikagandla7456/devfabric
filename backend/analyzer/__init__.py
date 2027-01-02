@@ -1,5 +1,18 @@
 """Extensible analyzer rule registry package."""
 
+from backend.analyzer.prioritization import (
+    DEFAULT_PATH_BOOSTS,
+    DEFAULT_RULE_PROFILES,
+    DEFAULT_SEVERITY_PROFILES,
+    FindingPrioritizer,
+    PrioritizedFinding,
+    PriorityTier,
+    PriorityWeights,
+    RuleProfile,
+    default_prioritizer,
+    prioritize_findings,
+    score_finding,
+)
 from backend.analyzer.registry import (
     AnalysisContext,
     AnalyzerRule,
@@ -18,10 +31,21 @@ __all__ = [
     "AnalysisContext",
     "AnalyzerRule",
     "BUILTIN_RULES",
+    "DEFAULT_PATH_BOOSTS",
+    "DEFAULT_RULE_PROFILES",
+    "DEFAULT_SEVERITY_PROFILES",
     "Finding",
+    "FindingPrioritizer",
+    "PrioritizedFinding",
+    "PriorityTier",
+    "PriorityWeights",
     "RuleCheck",
+    "RuleProfile",
     "RuleRegistry",
     "Severity",
     "create_default_registry",
+    "default_prioritizer",
     "default_registry",
+    "prioritize_findings",
+    "score_finding",
 ]
