@@ -70,6 +70,7 @@ Many AI developer tools require paid subscriptions, mandatory cloud accounts, or
 - Optional OpenAI-compatible chat completions integration.
 - Backend tests and a GitHub Actions workflow for backend checks and frontend builds.
 - Early Rust CLI and server scaffolding; these are not yet part of the main application workflow.
+- Cross-platform Electron desktop app in `desktop/` with offline analysis and native platform integrations ([guide](docs/desktop-app.md)).
 
 ## Contributor opportunities
 

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';"
+    />
+    <title>DevFabric Desktop</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="toolbar">
+      <div class="brand">
+        <span class="dot"></span>
+        <strong>DevFabric Desktop</strong>
+        <span id="modeBadge" class="badge">Offline Ready</span>
+      </div>
+      <div class="actions">
+        <select id="languageSelect" aria-label="Language">
+          <option value="python">Python</option>
+          <option value="javascript">JavaScript</option>
+          <option value="typescript">TypeScript</option>
+          <option value="java">Java</option>
+          <option value="cpp">C++</option>
+          <option value="go">Go</option>
+        </select>
+        <button id="openBtn" type="button">Open File</button>
+        <button id="analyzeBtn" type="button" class="primary">Analyze</button>
+        <button id="saveBtn" type="button" disabled>Save Report</button>
+        <button id="copyBtn" type="button" disabled>Copy JSON</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="pane">
+        <div class="pane-header">
+          <span id="fileLabel">untitled.py</span>
+          <span id="platformInfo" class="muted">Loading platform…</span>
+        </div>
+        <textarea
+          id="codeInput"
+          spellcheck="false"
+          placeholder="Open a local file or paste source code to analyze completely offline…"
+        ></textarea>
+      </section>
+
+      <section class="pane">
+        <div class="pane-header">
+          <span>Analysis Findings</span>
+          <span id="summaryLabel" class="muted">Ready</span>
+        </div>
+        <div id="resultsContainer" class="results">
+          <p class="empty">Click <strong>Analyze</strong> (or press Ctrl/Cmd+Enter) to run offline checks.</p>
+        </div>
+      </section>
+    </main>
+
+    <script src="renderer.js"></script>
+  </body>
+</html>
