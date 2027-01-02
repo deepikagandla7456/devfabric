@@ -6,6 +6,15 @@ from backend.analyzer.cache import (
     CacheStats,
     compute_content_hash,
 )
+from backend.analyzer.forecasting import (
+    ForecastReport,
+    HistoricalSnapshot,
+    PeriodProjection,
+    PredictedIssue,
+    TeamVelocity,
+    TrendSummary,
+    forecast_issues,
+)
 from backend.analyzer.registry import (
     AnalysisContext,
     AnalyzerRule,
@@ -28,10 +37,17 @@ __all__ = [
     "CacheEntry",
     "CacheStats",
     "Finding",
+    "ForecastReport",
+    "HistoricalSnapshot",
+    "PeriodProjection",
+    "PredictedIssue",
     "RuleCheck",
     "RuleRegistry",
     "Severity",
+    "TeamVelocity",
+    "TrendSummary",
     "compute_content_hash",
     "create_default_registry",
     "default_registry",
+    "forecast_issues",
 ]
