@@ -34,6 +34,8 @@ from backend.analyzer import RuleRegistry, default_registry
 from backend.analyzer.custom_rules_api import create_custom_rules_router
 from backend.auth import is_auth_enabled, require_api_key
 from backend.compliance_api import create_compliance_router
+from backend.documentation_api import create_documentation_router
+from backend.architecture_api import create_architecture_router
 from backend.jobs import (
     JobCapacityError,
     JobExpiredError,
@@ -918,6 +920,26 @@ app.include_router(
         max_file_length=MAX_PROJECT_FILE_LENGTH,
         max_total_length=MAX_PROJECT_TOTAL_LENGTH,
         dependencies=ANALYSIS_DEPENDENCIES,
+    )
+)
+
+app.include_router(
+    create_documentation_router(
+        normalize_path=_normalize_project_path,
+        max_files=MAX_PROJECT_FILES,
+        max_file_length=MAX_PROJECT_FILE_LENGTH,
+        max_total_length=MAX_PROJECT_TOTAL_LENGTH,
+        dependencies=[Depends(enforce_rate_limit), Depends(require_api_key)],
+    )
+)
+
+app.include_router(
+    create_architecture_router(
+        normalize_path=_normalize_project_path,
+        max_files=MAX_PROJECT_FILES,
+        max_file_length=MAX_PROJECT_FILE_LENGTH,
+        max_total_length=MAX_PROJECT_TOTAL_LENGTH,
+        dependencies=[Depends(enforce_rate_limit), Depends(require_api_key)],
     )
 )
 

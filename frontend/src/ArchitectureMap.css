@@ -1,0 +1,184 @@
+.arch-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+
+.arch-zoom {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.arch-toolbar .btn-secondary,
+.arch-details .btn-secondary {
+  min-width: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--control-border, var(--border));
+  border-radius: 6px;
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.arch-toolbar .btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.arch-choose {
+  position: relative;
+}
+
+/* The input stays focusable, and its label shows the focus. */
+.arch-choose input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.arch-choose:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.arch-error {
+  padding: 10px 12px;
+  border: 1px solid var(--danger-border);
+  border-radius: 6px;
+  background: var(--danger-bg);
+}
+
+.arch-scroll {
+  overflow: auto;
+  max-height: 70vh;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.arch-scroll svg {
+  display: block;
+  margin: 0 auto;
+}
+
+.arch-band {
+  fill: var(--surface-alt);
+  opacity: 0.55;
+}
+
+.arch-band-label,
+.arch-node-detail {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+.arch-edge {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+
+.arch-edge.is-type {
+  stroke-dasharray: 5 4;
+}
+
+.arch-edge.is-cycle {
+  stroke: var(--error);
+  stroke-width: 2;
+}
+
+.arch-arrow-normal {
+  fill: var(--muted);
+}
+
+.arch-arrow-cycle {
+  fill: var(--error);
+}
+
+.arch-node {
+  cursor: pointer;
+}
+
+.arch-node rect {
+  fill: var(--surface);
+  stroke: var(--control-border, var(--border));
+  stroke-width: 1.5;
+}
+
+.arch-node.is-cycle rect {
+  stroke: var(--error);
+}
+
+.arch-node:hover rect {
+  stroke: var(--accent);
+}
+
+.arch-node.is-selected rect {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.arch-node:focus {
+  outline: none;
+}
+
+.arch-node:focus-visible rect {
+  stroke: var(--focus-ring);
+  stroke-width: 3;
+}
+
+.arch-node-name {
+  fill: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.arch-node.is-dimmed {
+  opacity: 0.35;
+}
+
+.arch-edge.is-dimmed {
+  opacity: 0.12;
+}
+
+.arch-legend {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.arch-details,
+.arch-problems {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.arch-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+.arch-link {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.arch-columns ul,
+.arch-problems ul {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
