@@ -4,7 +4,7 @@ You can add your own checks to DevFabric without writing Python. A rule is a sma
 
 ## A first rule file
 
-Save this as `rules.json`:
+A ready-to-use starter configuration is included at [`devfabric-rules.example.json`](../devfabric-rules.example.json). Save a copy as `rules.json` (or paste it into `CustomRulesPanel`), or start with this minimal example:
 
 ```json
 {
