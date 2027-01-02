@@ -145,3 +145,16 @@ fn documented_environment_variables_behave_as_described() {
     let from_flag = show(&["--api-url", "http://flag.example:9000", "config", "show"]);
     assert!(from_flag.contains("http://flag.example:9000 (CLI flag"));
 }
+
+#[test]
+fn help_links_point_to_the_maintained_repository() {
+    let workspace = Workspace::new("repository_links");
+    let output = workspace.run(&["--help"]);
+    assert!(output.status.success());
+
+    let help = stdout(&output);
+    assert!(help.contains("Project: https://github.com/deepikagandla7456/devfabric"));
+    assert!(help.contains("Report Issues: https://github.com/deepikagandla7456/devfabric/issues"));
+    assert!(!help.contains("https://devfabric.ai/beta"));
+    assert!(!help.contains("https://github.com/devfabric/issues"));
+}
