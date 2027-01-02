@@ -54,6 +54,10 @@ from backend.js_parser import (
     tokenize,
 )
 from backend.rate_limit import enforce_rate_limit
+from snippet_library import SnippetLibrary, detect_reusable_patterns
+
+from backend.providers import ProviderError, ProviderResponse, get_model_provider
+
 from backend.ts_analyzer import (
     analyze_typescript_ast,
     debug_typescript,
@@ -939,6 +943,107 @@ async def analyze_project_endpoint(request: ProjectAnalysisRequest):
         raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Project analysis failed: {exc}") from exc
+
+
+# --- Snippet Library & Reuse Detection ---
+snippet_library = SnippetLibrary()
+
+
+class SnippetCreateRequest(BaseModel):
+    """Request payload for saving a reusable snippet."""
+
+    name: str = Field(..., min_length=1, max_length=120, description="Snippet identifier/name")
+    language: str = Field("python", description="Programming language")
+    code: str = Field(..., description="Reusable source code")
+    description: str = Field("", description="Short description of what the snippet does")
+    tags: list[str] = Field(default_factory=list, description="Searchable tags")
+
+    @field_validator("code")
+    @classmethod
+    def validate_snippet_code(cls, value: str) -> str:
+        return _validate_non_empty_code(value)
+
+    @field_validator("language")
+    @classmethod
+    def validate_snippet_language(cls, value: str) -> str:
+        return _normalize_language(value)
+
+
+class ReuseDetectionRequest(BaseModel):
+    """Request payload for detecting reusable patterns in a snippet or project."""
+
+    code: Optional[str] = Field(None, description="Single source code snippet to analyze")
+    language: str = Field("python", description="Programming language when analyzing single snippet")
+    files: list[ProjectFile] = Field(default_factory=list, description="Optional multi-file set")
+
+    @model_validator(mode="after")
+    def validate_sources(self) -> "ReuseDetectionRequest":
+        if (not self.code or not self.code.strip()) and not self.files:
+            raise ValueError("Provide either non-empty 'code' or at least one entry in 'files'.")
+        return self
+
+
+@app.get("/api/snippets")
+async def list_snippets(
+    language: Optional[str] = Query(None, description="Filter by language"),
+    tag: Optional[str] = Query(None, description="Filter by tag"),
+):
+    """List reusable snippets in the DevFabric snippet library."""
+    entries = snippet_library.list(language=language, tag=tag)
+    return {
+        "snippets": [entry.to_dict() for entry in entries],
+        "count": len(entries),
+    }
+
+
+@app.post("/api/snippets", status_code=201)
+async def create_snippet(payload: SnippetCreateRequest):
+    """Save a new reusable code snippet to the library."""
+    entry = snippet_library.add(
+        name=payload.name,
+        language=payload.language,
+        code=payload.code,
+        description=payload.description,
+        tags=payload.tags,
+    )
+    return entry.to_dict()
+
+
+@app.get("/api/snippets/{snippet_id}")
+async def get_snippet(snippet_id: str):
+    """Retrieve a single snippet by ID."""
+    entry = snippet_library.get(snippet_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f"Snippet '{snippet_id}' not found.")
+    return entry.to_dict()
+
+
+@app.delete("/api/snippets/{snippet_id}")
+async def delete_snippet(snippet_id: str):
+    """Delete a snippet from the library."""
+    if not snippet_library.delete(snippet_id):
+        raise HTTPException(status_code=404, detail=f"Snippet '{snippet_id}' not found.")
+    return {"deleted": True, "id": snippet_id}
+
+
+@app.post("/api/ai/detect-reuse")
+async def detect_reuse_endpoint(payload: ReuseDetectionRequest):
+    """Identify reusable code patterns and suggest library extraction."""
+    sources: list[tuple[str, str, str]] = []
+    if payload.code and payload.code.strip():
+        sources.append(("snippet", _normalize_language(payload.language), payload.code))
+
+    for project_file in payload.files:
+        lang = _project_language_for_path(project_file.path)
+        if lang is not None:
+            sources.append((project_file.path, lang, project_file.content))
+
+    findings, metadata = detect_reusable_patterns(sources, snippet_library)
+    return {
+        "findings": findings,
+        "count": len(findings),
+        "metadata": metadata,
+    }
 
 
 # --- AI Provider Boundary ---
