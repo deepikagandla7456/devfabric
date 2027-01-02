@@ -34,6 +34,7 @@ from backend.analyzer import RuleRegistry, default_registry
 from backend.analyzer.custom_rules_api import create_custom_rules_router
 from backend.auth import is_auth_enabled, require_api_key
 from backend.compliance_api import create_compliance_router
+from backend.dependency_analysis import DependencyReport, analyze_dependencies
 from backend.jobs import (
     JobCapacityError,
     JobExpiredError,
@@ -491,6 +492,9 @@ class ProjectAnalysisResponse(BaseModel):
     files: list[ProjectFileSummary] = Field(default_factory=list, description="Per-file summaries")
     findings: list[ProjectFinding] = Field(default_factory=list, description="Findings across all files")
     count: int = Field(..., description="Number of findings across all files")
+    dependencies: DependencyReport = Field(
+        default_factory=DependencyReport, description="External packages, where they are used, and a graph"
+    )
     metadata: dict[str, Any] = Field(default_factory=dict, description="Response metadata")
 
 
@@ -928,11 +932,16 @@ async def analyze_project_endpoint(request: ProjectAnalysisRequest):
     try:
         summaries, findings, metadata = analyze_project(request.files, request.query, request.context)
         metadata["query_type"] = request.query
+        dependencies = analyze_dependencies(
+            {project_file.path: project_file.content for project_file in request.files},
+            {summary.path: summary.references for summary in summaries},
+        )
 
         return ProjectAnalysisResponse(
             files=summaries,
             findings=findings,
             count=len(findings),
+            dependencies=dependencies,
             metadata=metadata,
         )
     except HTTPException:

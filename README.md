@@ -298,7 +298,7 @@ may not recognize complex signatures or destructured parameters.
 | `GET` | `/api/jobs/{job_id}` | Retrieve job progress, status, and terminal result or error |
 | `DELETE` | `/api/jobs/{job_id}` | Cancel a queued job or delete a tracked job record |
 | `POST` | `/api/ai/compliance` | Check files against OWASP Top 10, PCI DSS and your own policy ([guide](docs/compliance.md)) |
-| `POST` | `/api/ai/analyze-project` | Analyze related files together, attributing findings per file |
+| `POST` | `/api/ai/analyze-project` | Analyze related files together, attributing findings per file, and list external packages with their usage ([guide](docs/dependency-analysis.md)) |
 
 The API accepts Python, JavaScript, and TypeScript code. See `/docs` for request and response schemas.
 
@@ -522,6 +522,7 @@ The frontend publishes `sitemap.xml` and `robots.txt` at the site root. The site
 ├── api/                      # API entry point
 ├── app.py                    # FastAPI application and analysis logic
 ├── backend/
+│   ├── dependency_analysis.py # External packages, their usage, and the dependency graph
 │   ├── ts_analyzer.py        # Parser-backed TypeScript AST analyzer
 │   ├── providers.py          # Model provider adapter interface and OpenAI-compatible client
 │   ├── rate_limit.py         # Configurable sliding-window rate limiter
