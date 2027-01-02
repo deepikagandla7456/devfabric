@@ -138,6 +138,23 @@ Copy-Item .env.example .env
 
 Then add your provider key and settings to `.env`. Keep the key on the backend; do not put it in frontend variables or commit `.env`.
 
+#### Local analysis vs. remote provider requests
+
+DevFabric can run without an external AI provider. Requests from the browser still reach your DevFabric backend, but the built-in analyzer processes the submitted code locally.
+
+| Mode | What happens to submitted code? |
+| --- | --- |
+| Local analysis (no provider credentials) | Code is sent from the browser to your DevFabric backend and analyzed without an external model request. |
+| Configured remote provider | When a request uses the configured provider, source code included in the provider prompt is sent from the backend to the configured provider endpoint. |
+| Configured local model endpoint | A provider endpoint hosted locally can process requests without sending them to an external service, depending on its configuration. |
+
+To run without provider credentials, leave `OPENAI_API_KEY` unset or blank in `.env` and start DevFabric normally. The built-in analyzer remains available without an LLM API key.
+
+Before configuring a remote provider, consider whether your source contains private code, credentials, or other sensitive information. The configured provider may process and retain submitted data according to its own policies. Avoid submitting secrets, and review the provider's data-handling terms before enabling remote processing.
+
+A local analysis fallback after a provider error does not mean that no data was sent. If a remote request was attempted, the provider may already have received the submitted source.
+
+
 ### 4. Start the app
 
 Start the frontend and backend together with one command from the repository root:
