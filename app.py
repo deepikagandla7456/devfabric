@@ -27,7 +27,7 @@ from uuid import uuid4
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi import FastAPI, HTTPException, Query
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -44,6 +44,7 @@ from backend.js_parser import (
 from backend.auth import is_auth_enabled, require_api_key
 
 from backend.rate_limit import enforce_rate_limit
+from backend.tenants import InvalidTenantError, TenantStore, validate_tenant_id
 
 from backend.providers import ProviderError, ProviderResponse, get_model_provider
 
@@ -629,6 +630,8 @@ async def root():
         "explain_stream": "/api/ai/explain/stream",
         "debug_stream": "/api/ai/debug/stream",
         "generate_tests_stream": "/api/ai/generate-tests/stream",
+        "tenants": "/api/tenants",
+        "tenant_results": "/api/tenants/results",
         **{op["key"]: op["endpoint"] for op in ANALYZER_OPERATIONS},
     }
     return {
@@ -781,10 +784,24 @@ async def get_capabilities():
 
 
 @app.post("/api/ai/explain", response_model=AIResponse)
-async def explain_code(query: CodeQuery):
+async def explain_code(
+    query: CodeQuery,
+    x_tenant_id: Optional[str] = Header(None, alias="X-Tenant-ID"),
+    x_org_id: Optional[str] = Header(None, alias="X-Organization-ID"),
+):
     """Explain code functionality and suggest code quality improvements."""
     try:
-        return AIResponse(**_build_explain_result(query))
+        tenant_id = resolve_tenant_id(x_tenant_id, x_org_id)
+        result = _build_explain_result(query)
+        record = tenant_store.save_result(
+            tenant_id=tenant_id,
+            operation="explain",
+            language=query.language.lower(),
+            result=result,
+        )
+        result["metadata"]["tenant_id"] = tenant_id
+        result["metadata"]["result_id"] = record.id
+        return AIResponse(**result)
         analysis, suggestions, metadata = analyze_snippet(
             code=query.code,
             query=query.query,
@@ -847,10 +864,24 @@ def refactor_code(query: CodeQuery):
     response_model=TestGenerationResponse,
     dependencies=[Depends(require_api_key)],
 )
-async def generate_tests(test_req: TestGeneration):
+async def generate_tests(
+    test_req: TestGeneration,
+    x_tenant_id: Optional[str] = Header(None, alias="X-Tenant-ID"),
+    x_org_id: Optional[str] = Header(None, alias="X-Organization-ID"),
+):
     """Generate unit test stubs and edge-case templates for submitted code."""
     try:
-        return TestGenerationResponse(**_build_test_generation_result(test_req))
+        tenant_id = resolve_tenant_id(x_tenant_id, x_org_id)
+        result = _build_test_generation_result(test_req)
+        record = tenant_store.save_result(
+            tenant_id=tenant_id,
+            operation="generate-tests",
+            language=test_req.language.lower(),
+            result=result,
+        )
+        result["metadata"]["tenant_id"] = tenant_id
+        result["metadata"]["result_id"] = record.id
+        return TestGenerationResponse(**result)
         language = test_req.language.lower()
         framework = test_req.framework.lower()
         tests, metadata = generate_test_cases(test_req.code, language, framework, test_req.local_only)
@@ -932,10 +963,24 @@ def generate_docstrings(request: DocstringRequest):
     response_model=DebugResponse,
     dependencies=[Depends(require_api_key)],
 )
-async def debug_code(query: CodeQuery):
+async def debug_code(
+    query: CodeQuery,
+    x_tenant_id: Optional[str] = Header(None, alias="X-Tenant-ID"),
+    x_org_id: Optional[str] = Header(None, alias="X-Organization-ID"),
+):
     """Analyze code for potential bugs, anti-patterns, and syntax errors."""
     try:
-        return DebugResponse(**_build_debug_result(query))
+        tenant_id = resolve_tenant_id(x_tenant_id, x_org_id)
+        result = _build_debug_result(query)
+        record = tenant_store.save_result(
+            tenant_id=tenant_id,
+            operation="debug",
+            language=query.language.lower(),
+            result=result,
+        )
+        result["metadata"]["tenant_id"] = tenant_id
+        result["metadata"]["result_id"] = record.id
+        return DebugResponse(**result)
         language = query.language.lower()
         details, metadata = find_bugs(query.code, query.query, query.context, language, query.local_only)
         details, metadata = find_bugs(
@@ -1037,11 +1082,24 @@ app.include_router(
 
 
 @app.post("/api/ai/analyze-project", response_model=ProjectAnalysisResponse)
-async def analyze_project_endpoint(request: ProjectAnalysisRequest):
+async def analyze_project_endpoint(
+    request: ProjectAnalysisRequest,
+    x_tenant_id: Optional[str] = Header(None, alias="X-Tenant-ID"),
+    x_org_id: Optional[str] = Header(None, alias="X-Organization-ID"),
+):
     """Analyze a bounded set of related files, attributing findings per file."""
     try:
+        tenant_id = resolve_tenant_id(x_tenant_id, x_org_id)
         summaries, findings, metadata = analyze_project(request.files, request.query, request.context)
         metadata["query_type"] = request.query
+        record = tenant_store.save_result(
+            tenant_id=tenant_id,
+            operation="analyze-project",
+            language="multi",
+            result={"count": len(findings), "file_count": len(summaries)},
+        )
+        metadata["tenant_id"] = tenant_id
+        metadata["result_id"] = record.id
 
         return ProjectAnalysisResponse(
             files=summaries,
@@ -1053,6 +1111,97 @@ async def analyze_project_endpoint(request: ProjectAnalysisRequest):
         raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Project analysis failed: {exc}") from exc
+
+
+# --- Multi-Tenant Organization & Result Isolation ---
+tenant_store = TenantStore()
+
+
+def resolve_tenant_id(
+    x_tenant_id: Optional[str] = None,
+    x_org_id: Optional[str] = None,
+) -> str:
+    """Resolve and validate the caller's organization/tenant ID."""
+    raw = x_tenant_id if x_tenant_id is not None else x_org_id
+    try:
+        return validate_tenant_id(raw)
+    except InvalidTenantError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class TenantCreateRequest(BaseModel):
+    """Request to register an organization tenant."""
+
+    tenant_id: str = Field(..., min_length=1, max_length=64)
+    name: Optional[str] = Field(None, max_length=120)
+
+
+@app.get("/api/tenants")
+async def list_tenants():
+    """List registered organizations."""
+    orgs = [org.to_dict() for org in tenant_store.list_organizations()]
+    return {"tenants": orgs, "count": len(orgs)}
+
+
+@app.post("/api/tenants", status_code=201)
+async def create_tenant(payload: TenantCreateRequest):
+    """Register a new organization tenant with isolated storage."""
+    try:
+        org = tenant_store.register_organization(payload.tenant_id, payload.name)
+        return org.to_dict()
+    except InvalidTenantError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.delete("/api/tenants/{tenant_id}")
+async def delete_tenant(tenant_id: str):
+    """Delete an organization and purge its isolated analysis results."""
+    if not tenant_store.delete_organization(tenant_id):
+        raise HTTPException(status_code=404, detail=f"Tenant '{tenant_id}' not found.")
+    return {"deleted": True, "tenant_id": tenant_id}
+
+
+@app.get("/api/tenants/results")
+async def list_tenant_results(
+    operation: Optional[str] = Query(None, description="Filter by analysis operation"),
+    x_tenant_id: Optional[str] = Header(None, alias="X-Tenant-ID"),
+    x_org_id: Optional[str] = Header(None, alias="X-Organization-ID"),
+):
+    """List analysis results strictly scoped to the caller's organization."""
+    tenant_id = resolve_tenant_id(x_tenant_id, x_org_id)
+    records = tenant_store.list_results(tenant_id, operation=operation)
+    return {
+        "tenant_id": tenant_id,
+        "results": [r.to_dict() for r in records],
+        "count": len(records),
+    }
+
+
+@app.get("/api/tenants/results/{result_id}")
+async def get_tenant_result(
+    result_id: str,
+    x_tenant_id: Optional[str] = Header(None, alias="X-Tenant-ID"),
+    x_org_id: Optional[str] = Header(None, alias="X-Organization-ID"),
+):
+    """Fetch a single analysis result strictly within the caller's organization."""
+    tenant_id = resolve_tenant_id(x_tenant_id, x_org_id)
+    record = tenant_store.get_result(tenant_id, result_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"Result '{result_id}' not found for tenant '{tenant_id}'.")
+    return record.to_dict()
+
+
+@app.delete("/api/tenants/results/{result_id}")
+async def delete_tenant_result(
+    result_id: str,
+    x_tenant_id: Optional[str] = Header(None, alias="X-Tenant-ID"),
+    x_org_id: Optional[str] = Header(None, alias="X-Organization-ID"),
+):
+    """Delete a single analysis result strictly within the caller's organization."""
+    tenant_id = resolve_tenant_id(x_tenant_id, x_org_id)
+    if not tenant_store.delete_result(tenant_id, result_id):
+        raise HTTPException(status_code=404, detail=f"Result '{result_id}' not found for tenant '{tenant_id}'.")
+    return {"deleted": True, "tenant_id": tenant_id, "id": result_id}
 
 
 # --- AI Provider Boundary ---
