@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import './App.css';
 import AnalysisHistory, { HISTORY_KEY, HISTORY_LIMIT, readHistory } from './AnalysisHistory';
 import { debounce } from './debounce';
+import { trimCode } from './trimCode';
 import { readEventStream } from './readEventStream';
 import {
   hasReportedLine,
@@ -514,8 +515,9 @@ function App() {
     setCopied(false);
   };
 
-  const runAnalysis = useCallback(async ({ code, language, operation, context, framework }, controller = new AbortController()) => {
+  const runAnalysis = useCallback(async ({ code: editorCode, language, operation, context, framework }, controller = new AbortController()) => {
   const handleAnalyze = useCallback(async () => {
+    const code = trimCode(editorCode);
     if (!code.trim()) {
       const msg = 'Please paste or load a code snippet before running DevFabric.';
       setError(msg);

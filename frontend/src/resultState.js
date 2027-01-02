@@ -14,6 +14,8 @@
  *   are never mixed with older results.
  */
 
+import { trimCode } from './trimCode';
+
 export const LANGUAGE_LABELS = {
   python: 'Python',
   javascript: 'JavaScript',
@@ -48,7 +50,8 @@ export function getChangedRequestFields(result, current) {
   if (result.language !== current.language) {
     changed.push('language');
   }
-  if (result.code !== current.code) {
+  // Compare what would be sent, so formatting-only edits keep the result current.
+  if (trimCode(result.code) !== trimCode(current.code)) {
     changed.push('source code');
   }
   if (result.operation !== 'generate-tests' && result.context !== current.context) {
