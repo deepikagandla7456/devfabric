@@ -71,6 +71,20 @@ Many AI developer tools require paid subscriptions, mandatory cloud accounts, or
 - Backend tests and a GitHub Actions workflow for backend checks and frontend builds.
 - Early Rust CLI and server scaffolding; these are not yet part of the main application workflow.
 
+### Local analyzer coverage by language
+
+DevFabric supports local analysis for Python, JavaScript, and TypeScript. The detection methods and limitations differ by language.
+
+| Language | How local analysis works | Example findings | Limitations |
+| --- | --- | --- | --- |
+| Python | Uses Python's built-in AST parser for syntax inspection and selected static analyzer rules. | Syntax errors, bare or silent `except` blocks, mutable default arguments, `eval`/`exec`, and comparisons with `None`. | Does not execute code or prove runtime correctness. AST-based rules may not run when the submitted code has a syntax error. |
+| JavaScript | Uses a lightweight tokenizer and structure scanner, together with selected pattern-based rules. | Function and class structure, loose equality, `console.log`, and potentially unsafe `eval` calls. | The scanner covers common syntax but is not a complete JavaScript compiler or runtime analyzer. Some pattern-based checks may produce false positives. |
+| TypeScript | Uses tree-sitter parsing for TypeScript/TSX structure and selected rule-based checks. | TypeScript declarations, parser errors, loose equality, `console.log`, and `eval` usage. | Parsing does not provide full TypeScript type checking or runtime behavior analysis. |
+
+**How to interpret results:** Findings are suggestions for developer review, not guarantees that code is correct or incorrect. Different languages and rules offer different levels of coverage. Missing findings do not mean that the code is bug-free.
+
+For details on local analyzer rules, see the [Analyzer Rule Registry Guide](docs/analyzer-rules.md).
+
 ## Contributor opportunities
 
 Contributors can help improve frontend error handling, backend behavior and tests, analysis quality, optional provider integrations, Rust tooling, and project documentation.
