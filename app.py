@@ -44,6 +44,7 @@ from backend.js_parser import (
 from backend.auth import is_auth_enabled, require_api_key
 
 from backend.rate_limit import enforce_rate_limit
+from backend.code_review import review_pull_request
 
 from backend.providers import ProviderError, ProviderResponse, get_model_provider
 
@@ -629,6 +630,7 @@ async def root():
         "explain_stream": "/api/ai/explain/stream",
         "debug_stream": "/api/ai/debug/stream",
         "generate_tests_stream": "/api/ai/generate-tests/stream",
+        "review_pr": "/api/ai/review-pr",
         **{op["key"]: op["endpoint"] for op in ANALYZER_OPERATIONS},
     }
     return {
@@ -1053,6 +1055,33 @@ async def analyze_project_endpoint(request: ProjectAnalysisRequest):
         raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Project analysis failed: {exc}") from exc
+
+
+class PRReviewRequest(BaseModel):
+    """Request payload for automated pull request pre-review."""
+
+    title: str = Field("", max_length=200, description="PR title")
+    description: str = Field("", max_length=2000, description="PR description or context")
+    diff: Optional[str] = Field(None, description="Unified git diff text")
+    files: list[ProjectFile] = Field(default_factory=list, description="Changed files with full contents")
+
+    @model_validator(mode="after")
+    def validate_pr_input(self) -> "PRReviewRequest":
+        if (not self.diff or not self.diff.strip()) and not self.files:
+            raise ValueError("Provide either a non-empty 'diff' or at least one entry in 'files'.")
+        return self
+
+
+@app.post("/api/ai/review-pr")
+async def review_pr_endpoint(payload: PRReviewRequest):
+    """Pre-review a pull request diff or file set with intelligent suggestions."""
+    file_tuples = [(f.path, f.content) for f in payload.files] if payload.files else None
+    return review_pull_request(
+        title=payload.title,
+        description=payload.description,
+        diff=payload.diff,
+        files=file_tuples,
+    )
 
 
 # --- AI Provider Boundary ---
