@@ -55,3 +55,56 @@ findings = security_only.run("eval('1')", language="python")
 ```
 
 To test a custom rule in isolation without mutating `default_registry`, start from `create_default_registry()` or an empty `RuleRegistry()`.
+
+## Custom Analysis Pipelines
+
+You can chain rule selection and post-processing filters into reusable, ordered workflows using [`backend/analyzer/pipeline.py`](../backend/analyzer/pipeline.py) and the visual Pipeline Builder in the web UI. The default `find_bugs()` behavior is unchanged.
+
+### Supported Step Types
+
+Each pipeline is an ordered list of `PipelineStep` objects executed against an `AnalysisContext`:
+
+| Step Type | Purpose | Key `config` Fields |
+|---|---|---|
+| `select_rules` | Run rules from `RuleRegistry` and collect findings. At least one enabled `select_rules` step is required. | `rule_ids` (optional list), `exclude_rule_ids` (optional list), `language` (optional scope), `mode` (`"append"` or `"replace"`) |
+| `filter_severity` | Keep findings meeting a severity threshold or set. | `min_severity` (`"info"`, `"warning"`, `"error"`), `severities` (optional list) |
+| `filter_rules` | Include or exclude findings by rule ID. | `include_rule_ids` (list), `exclude_rule_ids` (list) |
+| `filter_line_range` | Restrict findings to a 1-indexed line span. | `start_line` (int >= 1), `end_line` (int >= 1), `include_file_level` (bool, default `false`) |
+| `deduplicate` | Remove duplicate findings with identical rule ID, line, severity, and message. | *(none)* |
+
+### Python Usage
+
+```python
+from backend.analyzer import (
+    AnalysisContext,
+    AnalysisPipeline,
+    PipelineStep,
+    run_pipeline,
+)
+
+pipeline = AnalysisPipeline(
+    name="Python High Severity",
+    steps=(
+        PipelineStep(type="select_rules", config={"language": "python"}),
+        PipelineStep(type="filter_severity", config={"min_severity": "warning"}),
+        PipelineStep(type="filter_line_range", config={"start_line": 1, "end_line": 50}),
+    ),
+)
+
+ctx = AnalysisContext.from_code("eval('1')\nprint('hi')\n", language="python")
+result = run_pipeline(pipeline, ctx)
+print(result.findings)       # Final Finding tuple
+print(result.step_results)   # Per-step input/output counts and findings trace
+```
+
+### FastAPI Endpoints
+
+Mounted by `create_pipeline_router()` in [`backend/analyzer/pipeline_api.py`](../backend/analyzer/pipeline_api.py):
+
+- `GET /api/ai/pipelines/rules`: List registered rules (optional `?language=` filter).
+- `GET /api/ai/pipelines`: List all saved pipelines.
+- `POST /api/ai/pipelines`: Validate and save (create or update) a pipeline.
+- `GET /api/ai/pipelines/{pipeline_id}`: Fetch a saved pipeline by ID.
+- `DELETE /api/ai/pipelines/{pipeline_id}`: Delete a saved pipeline.
+- `POST /api/ai/pipelines/{pipeline_id}/run`: Run a saved pipeline on submitted code, returning final findings and per-step traces.
+- `POST /api/ai/pipelines/run`: Run an ad-hoc pipeline definition without saving it first.
