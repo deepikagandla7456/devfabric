@@ -53,7 +53,7 @@ from backend.js_parser import (
     mask_comments_and_strings,
     tokenize,
 )
-from backend.rate_limit import enforce_rate_limit
+from backend.rate_limit import enforce_rate_limit, get_quota_snapshot
 from backend.ts_analyzer import (
     analyze_typescript_ast,
     debug_typescript,
@@ -608,6 +608,12 @@ async def health():
         "auth_required": is_auth_enabled(),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+
+
+@app.get("/api/quota")
+async def quota_status(request: Request):
+    """Return current rate-limit and quota status for the calling client."""
+    return get_quota_snapshot(request)
 
 
 @app.get("/api/ai/capabilities", response_model=CapabilitiesResponse)

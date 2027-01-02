@@ -70,6 +70,189 @@ def _parse_positive_int(raw_value: str, *, default: int) -> int:
         return default
 
 
+def _parse_ratio(raw_value: str, *, default: float) -> float:
+    """Parse a warning threshold strictly inside ``(0, 1]``, falling back to default."""
+    try:
+        parsed = float(raw_value.strip())
+        return parsed if 0.0 < parsed <= 1.0 else default
+    except ValueError:
+        return default
+
+
+@dataclass(frozen=True)
+class QuotaConfig:
+    """Configuration for per-client request quota tracking and notifications."""
+
+    enabled: bool = True
+    max_requests: int = 1000
+    window_seconds: int = 86_400
+    warning_threshold: float = 0.8
+
+    @classmethod
+    def from_env(cls) -> "QuotaConfig":
+        """Load quota settings from environment variables."""
+        enabled = os.getenv("DEVFABRIC_QUOTA_ENABLED", "true").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+        max_requests = _parse_positive_int(
+            os.getenv("DEVFABRIC_QUOTA_REQUESTS", "1000"),
+            default=1000,
+        )
+        window_seconds = _parse_positive_int(
+            os.getenv("DEVFABRIC_QUOTA_WINDOW_SECONDS", "86400"),
+            default=86_400,
+        )
+        warning_threshold = _parse_ratio(
+            os.getenv("DEVFABRIC_QUOTA_WARNING_THRESHOLD", "0.8"),
+            default=0.8,
+        )
+        return cls(
+            enabled=enabled,
+            max_requests=max_requests,
+            window_seconds=window_seconds,
+            warning_threshold=warning_threshold,
+        )
+
+
+@dataclass(frozen=True)
+class QuotaStatus:
+    """Snapshot of a client's current quota consumption and notification state."""
+
+    allowed: bool
+    limit: int
+    used: int
+    remaining: int
+    reset_seconds: int
+    usage_ratio: float
+    warning: bool
+    exceeded: bool
+    notification: Optional[str] = None
+    retry_after: int = 0
+
+    def to_dict(self) -> dict[str, object]:
+        """Serialize quota status for JSON API responses."""
+        return {
+            "limit": self.limit,
+            "used": self.used,
+            "remaining": self.remaining,
+            "reset_seconds": self.reset_seconds,
+            "usage_ratio": round(self.usage_ratio, 4),
+            "warning": self.warning,
+            "exceeded": self.exceeded,
+            "notification": self.notification,
+        }
+
+
+class QuotaManager:
+    """Thread-safe in-memory quota tracker with threshold notifications."""
+
+    def __init__(self, time_fn: Callable[[], float] = time.monotonic) -> None:
+        self._time_fn = time_fn
+        self._lock = threading.Lock()
+        self._windows: dict[str, tuple[float, int]] = {}
+
+    def reset(self) -> None:
+        """Clear all tracked client quota counters."""
+        with self._lock:
+            self._windows.clear()
+
+    def _build_status(
+        self,
+        *,
+        used: int,
+        reset_seconds: int,
+        config: QuotaConfig,
+        allowed: bool,
+        retry_after: int,
+    ) -> QuotaStatus:
+        remaining = max(0, config.max_requests - used)
+        ratio = used / config.max_requests if config.max_requests > 0 else 1.0
+        exceeded = not allowed or used >= config.max_requests
+        warning = not allowed or ratio >= config.warning_threshold
+
+        notification: Optional[str] = None
+        if not allowed:
+            notification = (
+                f"API quota exceeded ({used}/{config.max_requests} used). "
+                f"Retry after {retry_after} seconds."
+            )
+        elif warning:
+            pct = int(round(ratio * 100))
+            notification = (
+                f"Quota warning: {pct}% of your API quota is used "
+                f"({remaining} remaining, resets in {reset_seconds} seconds)."
+            )
+
+        return QuotaStatus(
+            allowed=allowed,
+            limit=config.max_requests,
+            used=used,
+            remaining=remaining,
+            reset_seconds=reset_seconds,
+            usage_ratio=ratio,
+            warning=warning,
+            exceeded=exceeded,
+            notification=notification,
+            retry_after=retry_after,
+        )
+
+    def inspect(self, key: str, config: QuotaConfig) -> QuotaStatus:
+        """Return current quota status for ``key`` without consuming a slot."""
+        now = self._time_fn()
+        with self._lock:
+            entry = self._windows.get(key)
+            if entry is None or now - entry[0] >= config.window_seconds:
+                return self._build_status(
+                    used=0,
+                    reset_seconds=config.window_seconds,
+                    config=config,
+                    allowed=True,
+                    retry_after=0,
+                )
+            start, used = entry
+            reset_seconds = max(1, math.ceil((start + config.window_seconds) - now))
+            return self._build_status(
+                used=used,
+                reset_seconds=reset_seconds,
+                config=config,
+                allowed=used < config.max_requests,
+                retry_after=reset_seconds if used >= config.max_requests else 0,
+            )
+
+    def consume(self, key: str, config: QuotaConfig) -> QuotaStatus:
+        """Record one request against ``key``'s quota if allowed."""
+        now = self._time_fn()
+        with self._lock:
+            entry = self._windows.get(key)
+            if entry is None or now - entry[0] >= config.window_seconds:
+                start, used = now, 0
+            else:
+                start, used = entry
+
+            reset_seconds = max(1, math.ceil((start + config.window_seconds) - now))
+            if used >= config.max_requests:
+                return self._build_status(
+                    used=used,
+                    reset_seconds=reset_seconds,
+                    config=config,
+                    allowed=False,
+                    retry_after=reset_seconds,
+                )
+
+            used += 1
+            self._windows[key] = (start, used)
+            return self._build_status(
+                used=used,
+                reset_seconds=reset_seconds,
+                config=config,
+                allowed=True,
+                retry_after=0,
+            )
+
+
 @dataclass(frozen=True)
 class RateLimitDecision:
     """Outcome of evaluating a single request against the rate limiter."""
@@ -147,6 +330,7 @@ def resolve_client_identity(request: Request, *, trust_proxy: bool = False) -> O
 
 
 _default_limiter = SlidingWindowRateLimiter()
+_default_quota_manager = QuotaManager()
 
 
 def get_rate_limiter() -> SlidingWindowRateLimiter:
@@ -154,15 +338,61 @@ def get_rate_limiter() -> SlidingWindowRateLimiter:
     return _default_limiter
 
 
+def get_quota_manager() -> QuotaManager:
+    """Return the shared QuotaManager instance."""
+    return _default_quota_manager
+
+
 def reset_rate_limiter() -> None:
-    """Reset the shared rate limiter state (useful in tests)."""
+    """Reset shared rate-limiter and quota state (useful in tests)."""
     _default_limiter.reset()
+    _default_quota_manager.reset()
+
+
+def reset_quota_manager() -> None:
+    """Reset the shared quota manager state (useful in tests)."""
+    _default_quota_manager.reset()
+
+
+def _quota_headers(status: QuotaStatus) -> dict[str, str]:
+    headers = {
+        "X-Quota-Limit": str(status.limit),
+        "X-Quota-Used": str(status.used),
+        "X-Quota-Remaining": str(status.remaining),
+        "X-Quota-Reset": str(status.reset_seconds),
+    }
+    if status.notification:
+        headers["X-Quota-Warning"] = status.notification
+    return headers
+
+
+def get_quota_snapshot(request: Request) -> dict[str, object]:
+    """Return current rate-limit and quota status for the calling client without consuming."""
+    rate_config = RateLimitConfig.from_env()
+    quota_config = QuotaConfig.from_env()
+    client_key = resolve_client_identity(request, trust_proxy=rate_config.trust_proxy) or "anonymous"
+    quota_status = _default_quota_manager.inspect(client_key, quota_config)
+    return {
+        "client": client_key,
+        "rate_limit": {
+            "enabled": rate_config.enabled,
+            "limit": rate_config.max_requests,
+            "window_seconds": rate_config.window_seconds,
+        },
+        "quota": {
+            "enabled": quota_config.enabled,
+            "window_seconds": quota_config.window_seconds,
+            "warning_threshold": quota_config.warning_threshold,
+            **quota_status.to_dict(),
+        },
+    }
 
 
 def enforce_rate_limit(request: Request, response: Response) -> None:
-    """FastAPI dependency enforcing configurable rate limits on analysis endpoints."""
+    """FastAPI dependency enforcing configurable rate limits and quotas on analysis endpoints."""
     config = RateLimitConfig.from_env()
-    if not config.enabled:
+    quota_config = QuotaConfig.from_env()
+    if not config.enabled and not quota_config.enabled:
         return
 
     client_key = resolve_client_identity(request, trust_proxy=config.trust_proxy)
@@ -176,6 +406,22 @@ def enforce_rate_limit(request: Request, response: Response) -> None:
                 headers={"Retry-After": str(config.window_seconds)},
             )
         client_key = "anonymous"
+
+    # Check quota first when enabled so clients receive quota notifications clearly.
+    if quota_config.enabled:
+        quota_status = _default_quota_manager.consume(client_key, quota_config)
+        q_headers = _quota_headers(quota_status)
+        if not quota_status.allowed:
+            raise HTTPException(
+                status_code=429,
+                detail=quota_status.notification or "API quota exceeded.",
+                headers={**q_headers, "Retry-After": str(quota_status.retry_after)},
+            )
+        for header_name, header_value in q_headers.items():
+            response.headers[header_name] = header_value
+
+    if not config.enabled:
+        return
 
     decision = _default_limiter.check(client_key, config)
     rate_headers = {
