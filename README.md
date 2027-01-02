@@ -148,6 +148,8 @@ python dev.py --run
 
 Open `http://localhost:3000` to use DevFabric. The API runs at `http://127.0.0.1:8000`, and its interactive documentation is at `http://127.0.0.1:8000/docs`. Press **Ctrl+C** in the terminal to stop both services.
 
+If the app doesn't start, see [troubleshooting](docs/troubleshooting.md).
+
 ## Installing the Rust CLI (Prebuilt Binaries)
 
 Versioned prebuilt binaries for `devfabric-cli` are published on [GitHub Releases](https://github.com/deepikagandla7456/devfabric/releases) when a release tag (`v<version>`) matching `devfabric-cli/Cargo.toml` is pushed.
