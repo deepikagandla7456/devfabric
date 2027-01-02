@@ -34,6 +34,7 @@ from backend.analyzer import RuleRegistry, default_registry
 from backend.analyzer.custom_rules_api import create_custom_rules_router
 from backend.auth import is_auth_enabled, require_api_key
 from backend.compliance_api import create_compliance_router
+from backend.exporters_api import create_export_router
 from backend.jobs import (
     JobCapacityError,
     JobExpiredError,
@@ -920,6 +921,8 @@ app.include_router(
         dependencies=ANALYSIS_DEPENDENCIES,
     )
 )
+
+app.include_router(create_export_router(dependencies=ANALYSIS_DEPENDENCIES))
 
 
 @app.post("/api/ai/analyze-project", response_model=ProjectAnalysisResponse, dependencies=ANALYSIS_DEPENDENCIES)
