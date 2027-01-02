@@ -11,6 +11,14 @@ client = TestClient(app_module.app)
 EXPECTED_ENDPOINTS = {
     "health": "/api/health",
     "capabilities": "/api/ai/capabilities",
+    "explain_stream": "/api/ai/explain/stream",
+    "debug_stream": "/api/ai/debug/stream",
+    "generate_tests_stream": "/api/ai/generate-tests/stream",
+    "refactor": "/api/ai/refactor",
+    "docstring": "/api/ai/docstring",
+    "jobs_submit": "/api/jobs/analyze",
+    "jobs_list": "/api/jobs",
+    "jobs_status": "/api/jobs/{job_id}",
     "explain": "/api/ai/explain",
     "generate_tests": "/api/ai/generate-tests",
     "debug": "/api/ai/debug",
@@ -21,8 +29,7 @@ EXPECTED_ENDPOINTS = {
 @pytest.fixture(params=["", "dummy-test-key"], ids=["without-llm-key", "with-llm-key"])
 def overview(request, monkeypatch):
     """Return the ``GET /`` body with and without an LLM key configured."""
-    # The route reads the module constant, which is set once at import time.
-    monkeypatch.setattr(app_module, "OPENAI_API_KEY", request.param)
+    monkeypatch.setenv("OPENAI_API_KEY", request.param)
     response = client.get("/")
     assert response.status_code == 200
     return response.json()
