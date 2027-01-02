@@ -13,13 +13,7 @@ import {
   buildReportFilename,
   downloadMarkdownFile,
 } from './reportExport';
-import React, { useCallback, useRef, useState } from 'react';
-import './App.css';
 import { ToastContainer } from './components/Toast';
-import React, { useRef, useState } from 'react';
-import React, { useEffect, useState } from 'react';
-import React, { useEffect, useRef, useState } from 'react';
-import './App.css';
 import PullToRefresh from './components/PullToRefresh';
 import MobileNavigation from './MobileNavigation';
 import './SkipLink.css';
@@ -29,9 +23,8 @@ import {
   formatChangedFields,
   getChangedRequestFields,
 } from './resultState';
-import React, { useCallback, useEffect, useState } from 'react';
-import './App.css';
 import BrandMark from './BrandMark';
+import ThemeToggle from './ThemeToggle';
 
 const SAMPLE_SNIPPETS = {
   python: `def fetch_user_scores(users=[]):
@@ -181,10 +174,6 @@ function App() {
   const [resultType, setResultType] = useState(null);
   const [resultSnapshot, setResultSnapshot] = useState(null);
   const [selectedFindingIndex, setSelectedFindingIndex] = useState(null);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [toasts, setToasts] = useState([]);
   const nextToastId = useRef(1);
 
@@ -375,8 +364,6 @@ function App() {
     setCopiedBlockIndex(null);
   };
 
-  const handleLoadSample = async () => {
-    const request = ++sampleRequest.current;
   const handleCodeChange = (e) => {
     setCode(e.target.value);
     if (error) {
@@ -388,7 +375,8 @@ function App() {
     setContext(e.target.value);
   };
 
-  const handleLoadSample = () => {
+  const handleLoadSample = async () => {
+    const request = ++sampleRequest.current;
     setCode(SAMPLE_SNIPPETS[language] || SAMPLE_SNIPPETS.python);
     setError('');
     const langLabel = language.charAt(0).toUpperCase() + language.slice(1);
@@ -569,32 +557,19 @@ function App() {
     }
     setDownloaded(false);
 
-    const payload =
-      requestSnapshot.operation === 'generate-tests'
-        ? {
-            code: requestSnapshot.code,
-            language: requestSnapshot.language,
-            framework: requestSnapshot.language === 'python' ? 'pytest' : 'jest',
-          }
-        : {
-            code: requestSnapshot.code,
-            query: requestSnapshot.operation,
-            context: requestSnapshot.context,
-            language: requestSnapshot.language,
-            code,
-            language,
-            framework,
-            framework: language === 'python' ? 'pytest' : 'jest',
-            local_only: localOnly,
-            framework: targetFramework,
-          }
-        : {
-            code,
-            query: operation,
-            context,
-            language,
-            local_only: localOnly,
-          };
+    const payload = requestSnapshot.operation === 'generate-tests'
+      ? {
+          code: requestSnapshot.code,
+          language: requestSnapshot.language,
+          framework: requestSnapshot.language === 'python' ? 'pytest' : 'jest',
+        }
+      : {
+          code: requestSnapshot.code,
+          query: requestSnapshot.operation,
+          context: requestSnapshot.context,
+          language: requestSnapshot.language,
+          local_only: localOnly,
+        };
 
     const cacheKey = responseCacheKey(selectedOp.endpoint, payload);
     try {
@@ -603,7 +578,7 @@ function App() {
         setResultType(operation);
         setResponse(cached);
         return;
-      const res = await fetch(`/api/ai/${operation}`, {
+      }
       if (useBackgroundJob) {
         const res = await fetch('/api/jobs/analyze', {
           method: 'POST',
@@ -629,12 +604,12 @@ function App() {
         }
         pollTimerRef.current = setTimeout(() => pollJobStatus(job.job_id, operation), 300);
         return;
+      }
       const headers = { 'Content-Type': 'application/json' };
       if (apiKey.trim()) {
         headers.Authorization = `Bearer ${apiKey.trim()}`;
       }
 
-      const res = await fetch(selectedOp.endpoint, {
       const useStream = Boolean(streaming);
       setStreamActive(useStream);
       const streamEndpoints = {
@@ -1036,6 +1011,7 @@ useEffect(() => {
       </a>
       <header className="hero" id="top">
         <h1 className="brand-lockup"><BrandMark /> <span>DevFabric</span></h1>
+        <ThemeToggle />
         <HeroBackdrop />
         <div className="hero-content">
           <h1>DevFabric</h1>
