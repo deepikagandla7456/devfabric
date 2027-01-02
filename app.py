@@ -54,6 +54,7 @@ from backend.ts_analyzer import (
 )
 
 from backend.compliance_api import create_compliance_router
+from backend.documentation_api import create_documentation_router
 from backend.architecture_api import create_architecture_router
 from backend.jobs import (
     JobCapacityError,
@@ -1028,6 +1029,16 @@ async def delete_analysis_job(job_id: str):
 
 app.include_router(
     create_compliance_router(
+        normalize_path=_normalize_project_path,
+        max_files=MAX_PROJECT_FILES,
+        max_file_length=MAX_PROJECT_FILE_LENGTH,
+        max_total_length=MAX_PROJECT_TOTAL_LENGTH,
+        dependencies=[Depends(enforce_rate_limit), Depends(require_api_key)],
+    )
+)
+
+app.include_router(
+    create_documentation_router(
         normalize_path=_normalize_project_path,
         max_files=MAX_PROJECT_FILES,
         max_file_length=MAX_PROJECT_FILE_LENGTH,
