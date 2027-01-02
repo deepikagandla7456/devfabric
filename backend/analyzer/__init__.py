@@ -6,6 +6,16 @@ from backend.analyzer.cache import (
     CacheStats,
     compute_content_hash,
 )
+from backend.analyzer.explainability import (
+    CodeEvidence,
+    ExplainedFinding,
+    FindingExplanation,
+    analyze_with_explanations,
+    explain_finding,
+    explain_findings,
+    extract_code_evidence,
+    list_rule_explanations,
+)
 from backend.analyzer.registry import (
     AnalysisContext,
     AnalyzerRule,
@@ -27,11 +37,19 @@ __all__ = [
     "BUILTIN_RULES",
     "CacheEntry",
     "CacheStats",
+    "CodeEvidence",
+    "ExplainedFinding",
     "Finding",
+    "FindingExplanation",
     "RuleCheck",
     "RuleRegistry",
     "Severity",
+    "analyze_with_explanations",
     "compute_content_hash",
     "create_default_registry",
     "default_registry",
+    "explain_finding",
+    "explain_findings",
+    "extract_code_evidence",
+    "list_rule_explanations",
 ]
