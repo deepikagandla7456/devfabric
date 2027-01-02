@@ -1,0 +1,90 @@
+name: Auto Label Issues
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  auto-label:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Detect template and apply labels
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const github = require('@actions/github');
+            const { Octokit } = require('@octokit/rest');
+
+            const issue = context.payload.issue;
+            const issueBody = issue.body || '';
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const issueNumber = issue.number;
+
+            // Use the AUTO_LABEL_TOKEN secret for authentication
+            // This ensures labels are added by the token owner (deepikagandla7456)
+            const octokit = new Octokit({
+              auth: process.env.AUTO_LABEL_TOKEN
+            });
+
+            // Get existing labels
+            const { data: existingIssue } = await octokit.rest.issues.get({
+              owner,
+              repo,
+              issue_number: issueNumber
+            });
+
+            const existingLabels = existingIssue.labels.map(l => l.name);
+            const labelsToAdd = [];
+
+            // Always add SWoC27 label
+            if (!existingLabels.includes('SWoC27')) {
+              labelsToAdd.push('SWoC27');
+            }
+
+            // Detect which template was used by analyzing the issue body
+            const bodyLower = issueBody.toLowerCase();
+
+            // Feature template detection
+            if (bodyLower.includes('feature request') || 
+                bodyLower.includes('description of the feature') ||
+                bodyLower.includes('proposed solution') ||
+                bodyLower.includes('additional context')) {
+              if (!existingLabels.includes('feature')) {
+                labelsToAdd.push('feature');
+              }
+            }
+            // Bug template detection
+            else if (bodyLower.includes('bug report') ||
+                     bodyLower.includes('describe the bug') ||
+                     bodyLower.includes('to reproduce') ||
+                     bodyLower.includes('expected behavior') ||
+                     bodyLower.includes('screenshots') ||
+                     bodyLower.includes('environment')) {
+              if (!existingLabels.includes('bug')) {
+                labelsToAdd.push('bug');
+              }
+            }
+            // Blank issue - only SWoC27 label (already added above)
+
+            // Add labels if there are any to add
+            if (labelsToAdd.length > 0) {
+              await octokit.rest.issues.addLabels({
+                owner,
+                repo,
+                issue_number: issueNumber,
+                labels: labelsToAdd
+              });
+
+              console.log(`Added labels: ${labelsToAdd.join(', ')}`);
+            } else {
+              console.log('No new labels to add');
+            }
+
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          AUTO_LABEL_TOKEN: ${{ secrets.AUTO_LABEL_TOKEN }}
