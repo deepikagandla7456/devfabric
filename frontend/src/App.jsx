@@ -55,6 +55,7 @@ import './scrollbars.css';
 import FeaturesSection from './FeaturesSection';
 import HowItWorks from './HowItWorks';
 import TryItNow from './TryItNow';
+import PipelineBuilder from './PipelineBuilder';
 import QuickStart from './QuickStart';
 import ResultsComparison from './ResultsComparison';
 import KeyboardShortcuts, { ANALYZE_SHORTCUT, ShortcutBadge, ShortcutTooltip } from './KeyboardShortcuts';
@@ -1763,6 +1764,7 @@ useEffect(() => {
           </section>
           </>
         )}
+        <PipelineBuilder />
         <TryItNow />
       </main>
       </div>
