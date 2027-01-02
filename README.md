@@ -298,6 +298,7 @@ may not recognize complex signatures or destructured parameters.
 | `GET` | `/api/jobs/{job_id}` | Retrieve job progress, status, and terminal result or error |
 | `DELETE` | `/api/jobs/{job_id}` | Cancel a queued job or delete a tracked job record |
 | `POST` | `/api/ai/compliance` | Check files against OWASP Top 10, PCI DSS and your own policy ([guide](docs/compliance.md)) |
+| `POST` | `/api/ai/analyze-cached` | Cache analysis results with TTL and inspect/invalidate cache stats ([guide](docs/analysis-caching.md)) |
 | `POST` | `/api/ai/analyze-project` | Analyze related files together, attributing findings per file |
 
 The API accepts Python, JavaScript, and TypeScript code. See `/docs` for request and response schemas.
