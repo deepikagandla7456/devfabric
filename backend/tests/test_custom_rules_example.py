@@ -15,7 +15,7 @@ def test_example_rules_config_parses_cleanly():
     payload = json.loads(EXAMPLE_CONFIG.read_text(encoding="utf-8"))
     rules = parse_rules(payload)
     assert len(rules) >= 4
-    rule_ids = {rule.id for rule in rules}
+    rule_ids = {rule.rule_id for rule in rules}
     assert "team.no-pickle" in rule_ids
     assert "team.request-timeout" in rule_ids
     assert "team.no-debugger" in rule_ids
