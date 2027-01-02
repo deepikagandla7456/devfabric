@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # Python
 __pycache__/
 *.py[codz]
@@ -46,7 +45,6 @@ tempCodeRunnerFile.py
 .DS_Store
 Thumbs.db
 *.log
-=======
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
@@ -270,4 +268,3 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
->>>>>>> 5ef772a30c02ddd1ed1b9cd7d695df80da77d776

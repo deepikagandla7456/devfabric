@@ -26,7 +26,7 @@ afterEach(() => {
 
 test('opens shortcut help without intercepting typing in the editor', () => {
   const editor = host.querySelector('textarea');
-  const dialog = host.querySelector('dialog');
+  const dialog = host.querySelector('.shortcut-dialog');
   act(() => editor.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true })));
   expect(dialog.open).toBe(false);
   act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true })));

@@ -35,7 +35,7 @@ export default function MobileNavigation() {
         <button
           ref={toggleRef}
           type="button"
-          className="mobile-navigation-toggle"
+          className="mobile-navigation-toggle transition-interactive"
           aria-label={open ? 'Close navigation menu' : 'Open navigation menu'}
           aria-expanded={open}
           aria-controls="mobile-navigation-links"
@@ -58,7 +58,7 @@ export default function MobileNavigation() {
         <ul>
           {LINKS.map(({ href, label }) => (
             <li key={href}>
-              <a href={href} tabIndex={open ? 0 : -1} onClick={() => setOpen(false)}>{label}</a>
+              <a className="transition-interactive" href={href} tabIndex={open ? 0 : -1} onClick={() => setOpen(false)}>{label}</a>
             </li>
           ))}
         </ul>

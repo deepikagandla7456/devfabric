@@ -1,3 +1,4 @@
+import { withHealthResponse } from './testUtils/withHealthResponse';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
@@ -9,9 +10,9 @@ const originalFetch = global.fetch;
 beforeEach(() => {
   jest.useFakeTimers();
   global.IS_REACT_ACT_ENVIRONMENT = true;
-  global.fetch = jest.fn().mockResolvedValue({
+  global.fetch = withHealthResponse(jest.fn().mockResolvedValue({
     ok: true, json: async () => ({ analysis: 'Result', suggestions: [] }),
-  });
+  }));
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);

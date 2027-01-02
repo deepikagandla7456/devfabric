@@ -3,8 +3,8 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 
 test('operation choices expose native radio names, descriptions and selection', () => {
-  const previous = globalThis.IS_REACT_ACT_ENVIRONMENT;
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const previous = global.IS_REACT_ACT_ENVIRONMENT;
+  global.IS_REACT_ACT_ENVIRONMENT = true;
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -22,12 +22,12 @@ test('operation choices expose native radio names, descriptions and selection', 
     act(() => radios[1].click());
     expect(radios[1].checked).toBe(true);
     expect(radios[0].checked).toBe(false);
-    expect(container.querySelector('[role="status"]')).not.toBeNull();
+    expect(container.querySelector('.editor-meta[aria-live="polite"]')).not.toBeNull();
     expect(container.querySelector('[aria-label="Programming language"]')).not.toBeNull();
     expect(container.querySelector('[aria-label="Code to analyze"]')).not.toBeNull();
   } finally {
     act(() => root.unmount());
     container.remove();
-    globalThis.IS_REACT_ACT_ENVIRONMENT = previous;
+    global.IS_REACT_ACT_ENVIRONMENT = previous;
   }
 });

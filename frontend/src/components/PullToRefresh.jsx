@@ -154,7 +154,7 @@ function PullToRefresh({
           height: `${indicatorHeight}px`,
           opacity: refreshing ? 1 : progress,
         }}
-        role="status"
+        role={statusText ? 'status' : undefined}
         aria-live="polite"
       >
         <div className="ptr-indicator-content">

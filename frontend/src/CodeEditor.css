@@ -1,0 +1,78 @@
+.code-editor {
+  background: #0d1117;
+  color: #e6edf3;
+  color-scheme: dark;
+  border: 1px solid var(--control-border, #687582);
+  border-radius: 8px;
+  max-height: 65vh;
+  min-height: 18rem;
+  overflow: auto;
+}
+
+.code-editor-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.code-editor:focus-within {
+  border-color: var(--accent, #58a6ff);
+  outline: 2px solid var(--focus-ring, #79c0ff);
+  outline-offset: 2px;
+}
+
+.code-editor.code-editor-invalid {
+  border-color: var(--error, #f85149);
+}
+
+.code-editor .code-editor-content {
+  min-height: 18rem;
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-size: 14px;
+  line-height: 1.5;
+  tab-size: 4;
+}
+
+/* Both layers must use identical metrics for the caret to track highlighted text. */
+.code-editor .code-editor-content > pre,
+.code-editor .code-editor-content > textarea {
+  font: inherit;
+  letter-spacing: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+  background: transparent;
+}
+
+.code-editor .code-editor-input:focus-visible {
+  outline: none;
+}
+
+.code-editor .code-editor-input {
+  caret-color: #e6edf3;
+}
+
+.code-editor .code-editor-input::placeholder {
+  color: #a4adb7;
+  -webkit-text-fill-color: #a4adb7;
+  opacity: 1;
+}
+
+.code-editor .token.comment,
+.code-editor .token.prolog { color: #a4adb7; }
+.code-editor .token.keyword,
+.code-editor .token.operator { color: #ff7b72; }
+.code-editor .token.string { color: #a5d6ff; }
+.code-editor .token.number,
+.code-editor .token.boolean,
+.code-editor .token.builtin { color: #79c0ff; }
+.code-editor .token.function { color: #d2a8ff; }
+.code-editor .token.class-name { color: #ffa657; }
+.code-editor .token.punctuation { color: #e6edf3; }

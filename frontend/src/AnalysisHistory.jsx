@@ -26,7 +26,7 @@ export default function AnalysisHistory({ entries, onOpen, onClear, loading, sto
     <aside className={`analysis-history ${collapsed ? 'collapsed' : ''}`} aria-label="Recent analyses">
       <button
         type="button"
-        className="history-toggle"
+        className="history-toggle transition-interactive"
         aria-expanded={!collapsed}
         aria-controls="analysis-history-content"
         onClick={() => setCollapsed(!collapsed)}
@@ -41,7 +41,7 @@ export default function AnalysisHistory({ entries, onOpen, onClear, loading, sto
           <ul className="history-list">
             {entries.map(entry => (
               <li key={entry.id}>
-                <button type="button" disabled={loading} onClick={() => onOpen(entry)}>
+                <button className="transition-interactive" type="button" disabled={loading} onClick={() => onOpen(entry)}>
                   <strong>{OPERATIONS[entry.operation]}</strong>
                   <span>{entry.language}</span>
                   <time dateTime={entry.timestamp}>{new Date(entry.timestamp).toLocaleString()}</time>
@@ -50,7 +50,7 @@ export default function AnalysisHistory({ entries, onOpen, onClear, loading, sto
             ))}
           </ul>
         )}
-        <button type="button" className="btn-secondary" onClick={onClear} disabled={!entries.length}>
+        <button type="button" className="btn-secondary transition-interactive" onClick={onClear} disabled={!entries.length}>
           Clear History
         </button>
       </div>

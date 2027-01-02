@@ -62,7 +62,7 @@ export function ToastItem({ toast, onDismiss }) {
       <span className="toast-message">{message}</span>
       <button
         type="button"
-        className="toast-dismiss"
+        className="toast-dismiss transition-interactive"
         onClick={() => onDismiss(id)}
         aria-label="Dismiss notification"
       >

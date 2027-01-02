@@ -1,3 +1,4 @@
+import { withHealthResponse } from '../testUtils/withHealthResponse';
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
@@ -100,14 +101,14 @@ describe('App toast notifications', () => {
   });
 
   test('shows success toast when copying output', async () => {
-    global.fetch = jest.fn().mockResolvedValue({
+    global.fetch = withHealthResponse(jest.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
         analysis: 'Sample analysis output',
         suggestions: [],
         metadata: { provider: 'local' },
       }),
-    });
+    }));
 
     Object.assign(navigator, {
       clipboard: {

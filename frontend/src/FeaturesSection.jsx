@@ -60,7 +60,7 @@ export default function FeaturesSection({ onSelect }) {
           <li className="feature-card" key={feature.id}>
             <button
               type="button"
-              className="feature-action"
+              className="feature-action transition-interactive"
               onClick={() => onSelect(feature.id)}
               aria-label={`Open ${feature.title}`}
               aria-describedby={`feature-description-${feature.id}`}

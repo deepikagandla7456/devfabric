@@ -55,12 +55,14 @@
 
   .alert-error { color: #8a1c13; }
   .alert-success { color: #175b2b; }
+  :root {
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.24),
     0 2px 6px rgba(0, 0, 0, 0.16), 0 1px 0 rgba(255, 255, 255, 0.04);
   --shadow-md: 0 2px 4px rgba(0, 0, 0, 0.24),
     0 6px 16px rgba(0, 0, 0, 0.18), 0 1px 0 rgba(255, 255, 255, 0.05);
   --shadow-hover: 0 3px 6px rgba(0, 0, 0, 0.26),
     0 8px 20px rgba(0, 0, 0, 0.22), 0 1px 0 rgba(255, 255, 255, 0.07);
+  }
 }
 
 /* Shared elevations for containers and interactive cards. */
@@ -347,6 +349,7 @@ textarea.input-error:focus {
 
 .editor-warning {
   font-weight: 600;
+}
 /* Show a consistent keyboard focus indicator on all focusable elements. */
 :root :focus-visible {
   outline: 3px solid var(--focus-ring);
@@ -421,7 +424,7 @@ textarea.input-error:focus {
   flex-wrap: wrap;
 }
 
-.job-toggle {
+.job-toggle,
 .local-only-toggle {
   display: inline-flex;
   align-items: center;
@@ -484,6 +487,7 @@ textarea.input-error:focus {
   margin: 10px 0 0;
   font-size: 0.8rem;
   color: var(--muted);
+}
 .local-only-toggle input[type='checkbox'] {
   width: auto;
   padding: 0;
@@ -1176,6 +1180,7 @@ textarea.input-error:focus {
 .ptr-dragging .ptr-mobile-hint,
 .ptr-refreshing .ptr-mobile-hint {
   display: none;
+}
 @media (max-width: 820px) {
   .debug-layout {
     grid-template-columns: 1fr;
