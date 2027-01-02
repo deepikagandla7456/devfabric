@@ -254,6 +254,8 @@ class CodeQuery(BaseModel):
         default_factory=list,
         description="Optional list of local analysis rule identifiers to skip.",
     )
+    project: str = Field("default", description="Project identifier for quality trend tracking.")
+    label: str = Field("", description="Optional commit/run label for quality trend tracking.")
 
     @field_validator("code")
     @classmethod
@@ -436,6 +438,8 @@ class ProjectAnalysisRequest(BaseModel):
     files: list[ProjectFile] = Field(..., description="Related source files to analyze together")
     query: str = Field("analyze", description="What to do with the project")
     context: str = Field("", description="Optional project or task context")
+    project: str = Field("default", description="Project identifier for quality trend tracking.")
+    label: str = Field("", description="Optional commit/run label for quality trend tracking.")
 
     @field_validator("files")
     @classmethod
@@ -928,6 +932,22 @@ async def analyze_project_endpoint(request: ProjectAnalysisRequest):
     try:
         summaries, findings, metadata = analyze_project(request.files, request.query, request.context)
         metadata["query_type"] = request.query
+        errors = sum(1 for f in findings if f.severity == "error")
+        warnings = sum(1 for f in findings if f.severity == "warning")
+        infos = sum(1 for f in findings if f.severity == "info")
+        total_lines = sum(s.line_count for s in summaries)
+        snap = trend_analyzer.record_snapshot(
+            project=request.project,
+            operation="analyze-project",
+            language="multi",
+            line_count=total_lines,
+            error_count=errors,
+            warning_count=warnings,
+            info_count=infos,
+            label=request.label,
+        )
+        metadata["snapshot_id"] = snap.id
+        metadata["quality_score"] = snap.quality_score
 
         return ProjectAnalysisResponse(
             files=summaries,
@@ -939,6 +959,58 @@ async def analyze_project_endpoint(request: ProjectAnalysisRequest):
         raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Project analysis failed: {exc}") from exc
+
+
+# --- Code Quality Trend Analysis ---
+trend_analyzer = TrendAnalyzer()
+
+
+class TrendSnapshotRequest(BaseModel):
+    """Payload to record a quality snapshot explicitly."""
+
+    project: str = Field("default", min_length=1, max_length=120)
+    operation: str = Field("debug", min_length=1, max_length=64)
+    language: str = Field("python", min_length=1, max_length=32)
+    line_count: int = Field(0, ge=0)
+    error_count: int = Field(0, ge=0)
+    warning_count: int = Field(0, ge=0)
+    info_count: int = Field(0, ge=0)
+    suggestion_count: int = Field(0, ge=0)
+    label: str = Field("", max_length=120)
+
+
+@app.get("/api/trends")
+async def get_quality_trends(
+    project: str = Query("default", description="Project identifier"),
+    language: Optional[str] = Query(None, description="Optional language filter"),
+    limit: int = Query(50, ge=1, le=500, description="Maximum snapshots to include"),
+):
+    """Return code quality evolution metrics and actionable insights."""
+    return trend_analyzer.analyze_trend(project=project, language=language, limit=limit)
+
+
+@app.post("/api/trends/snapshots", status_code=201)
+async def create_quality_snapshot(payload: TrendSnapshotRequest):
+    """Record a quality snapshot for trend tracking."""
+    snap = trend_analyzer.record_snapshot(
+        project=payload.project,
+        operation=payload.operation,
+        language=payload.language,
+        line_count=payload.line_count,
+        error_count=payload.error_count,
+        warning_count=payload.warning_count,
+        info_count=payload.info_count,
+        suggestion_count=payload.suggestion_count,
+        label=payload.label,
+    )
+    return snap.to_dict()
+
+
+@app.delete("/api/trends")
+async def clear_quality_trends(project: str = Query("default", description="Project identifier")):
+    """Clear recorded quality snapshots for a project."""
+    removed = trend_analyzer.clear_project(project)
+    return {"cleared": removed, "project": project}
 
 
 # --- AI Provider Boundary ---
