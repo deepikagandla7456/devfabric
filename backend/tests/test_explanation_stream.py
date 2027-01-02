@@ -47,7 +47,7 @@ def test_incomplete_stream_replaces_partial_with_local_result(monkeypatch):
 def test_unconfigured_stream_returns_local_result(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     response = TestClient(app_module.app).post("/api/ai/explain/stream", json={"code": "x = 1"})
-    assert events(response)[0][1]["metadata"]["provider"] == "local-analyzer"
+    assert events(response)[-1][1]["metadata"]["provider"] == "local-analyzer"
 
 
 def test_provider_error_falls_back(monkeypatch):

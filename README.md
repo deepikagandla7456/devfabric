@@ -439,7 +439,7 @@ Locally generated snippets are templates, not guaranteed runnable tests. The exa
 | `OPENAI_API_KEY` | *(unset)* | Optional key for an OpenAI-compatible provider |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Provider API base URL |
 | `OPENAI_MODEL` | `gpt-4o-mini` | Model name sent to the provider |
-| `DEVFABRIC_API_KEYS` | *(unset)* | Optional comma-separated API keys to protect `/api/ai/*` endpoints |
+| `DEVFABRIC_API_KEYS` | *(unset)* | Optional comma-separated API keys to protect `/api/ai/*` and `/api/jobs*` endpoints |
 | `DEVFABRIC_API_KEY` | *(unset)* | Optional single API key fallback (merged with `DEVFABRIC_API_KEYS`) |
 | `DEVFABRIC_API_URL` | `http://127.0.0.1:8000` | Backend URL used by the Rust CLI prototype |
 | `DEVFABRIC_JOB_STORE` | `sqlite` | Background job store backend (`sqlite` or `memory`) |
