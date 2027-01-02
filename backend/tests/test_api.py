@@ -160,12 +160,31 @@ def add(a, b):
     assert len(data["suggestions"]) > 0
 
 
-def test_explain_rejects_empty_code():
+@pytest.mark.parametrize(
+    "endpoint",
+    ["/api/ai/explain", "/api/ai/debug", "/api/ai/generate-tests"],
+    ids=["explain", "debug", "generate-tests"],
+)
+@pytest.mark.parametrize(
+    "code",
+    ["", "   ", "\t", "\n", " \t\r\n "],
+    ids=["empty", "spaces", "tab", "newline", "mixed-whitespace"],
+)
+def test_api_rejects_blank_code(endpoint, code):
     response = client.post(
-        "/api/ai/explain",
-        json={"code": "   ", "query": "explain"},
+        endpoint,
+        json={"code": code, "language": "python"},
     )
+
     assert response.status_code == 422
+    errors = response.json()["detail"]
+
+    assert any(
+        error["loc"] == ["body", "code"]
+        and error["type"] == "value_error"
+        and "Source code must not be empty." in error["msg"]
+        for error in errors
+    )
 
 
 def test_generate_tests_for_python_function():
