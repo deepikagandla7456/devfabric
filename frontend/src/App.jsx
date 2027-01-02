@@ -62,6 +62,7 @@ import KeyboardShortcuts, { ANALYZE_SHORTCUT, ShortcutBadge, ShortcutTooltip } f
 import { CODE_EXAMPLES, EXAMPLE_CATEGORIES } from './codeExamples';
 
 const ResultsPanel = lazy(() => import('./ResultsPanel'));
+const ArchitectureMap = lazy(() => import('./ArchitectureMap'));
 
 class ResultsBoundary extends React.Component {
   constructor(props) {
@@ -1764,6 +1765,9 @@ useEffect(() => {
           </>
         )}
         <TryItNow />
+        <Suspense fallback={null}>
+          <ArchitectureMap apiKey={apiKey} />
+        </Suspense>
       </main>
       </div>
 
