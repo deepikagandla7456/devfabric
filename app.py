@@ -68,6 +68,7 @@ from backend.jobs import (
 
 from backend.analyzer import RuleRegistry, default_registry
 from backend.analyzer.custom_rules_api import create_custom_rules_router
+from backend.evolution_api import create_evolution_router
 
 # Load local .env file if present (does not override existing env vars)
 load_dotenv()
@@ -1031,6 +1032,14 @@ app.include_router(
         max_files=MAX_PROJECT_FILES,
         max_file_length=MAX_PROJECT_FILE_LENGTH,
         max_total_length=MAX_PROJECT_TOTAL_LENGTH,
+        dependencies=[Depends(enforce_rate_limit), Depends(require_api_key)],
+    )
+)
+
+
+app.include_router(
+    create_evolution_router(
+        max_code_length=MAX_CODE_LENGTH,
         dependencies=[Depends(enforce_rate_limit), Depends(require_api_key)],
     )
 )
