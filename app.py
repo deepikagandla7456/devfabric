@@ -44,6 +44,7 @@ from backend.js_parser import (
 from backend.auth import is_auth_enabled, require_api_key
 
 from backend.rate_limit import enforce_rate_limit
+from backend.pm_integration import AnalysisFindingInput, TaskSyncManager
 
 from backend.providers import ProviderError, ProviderResponse, get_model_provider
 
@@ -288,6 +289,10 @@ class CodeQuery(BaseModel):
         default_factory=list,
         description="Optional list of local analysis rule identifiers to skip.",
     )
+    pm_sync: Optional["PMSyncOptions"] = Field(
+        None,
+        description="Optional project management sync target to auto-create/sync tasks from findings.",
+    )
 
     @field_validator("language")
     @classmethod
@@ -483,12 +488,25 @@ class ProjectFile(BaseModel):
         return value
 
 
+class PMSyncOptions(BaseModel):
+    """Target project management configuration for syncing analysis findings."""
+
+    provider: str = Field("local", description="PM provider: local, github, jira, or linear")
+    project: str = Field(..., min_length=1, description="Project key, repo (owner/repo), or team ID")
+    close_resolved: bool = Field(True, description="Automatically close tasks for resolved findings")
+    min_severity: str = Field("info", description="Minimum finding severity to sync (info, warning, error)")
+
+
 class ProjectAnalysisRequest(BaseModel):
     """Request to analyze a bounded set of related source files."""
 
     files: list[ProjectFile] = Field(..., description="Related source files to analyze together")
     query: str = Field("analyze", description="What to do with the project")
     context: str = Field("", description="Optional project or task context")
+    pm_sync: Optional[PMSyncOptions] = Field(
+        None,
+        description="Optional project management sync target to auto-create/sync tasks from findings.",
+    )
 
     @field_validator("files")
     @classmethod
@@ -935,7 +953,26 @@ def generate_docstrings(request: DocstringRequest):
 async def debug_code(query: CodeQuery):
     """Analyze code for potential bugs, anti-patterns, and syntax errors."""
     try:
-        return DebugResponse(**_build_debug_result(query))
+        result = _build_debug_result(query)
+        if query.pm_sync is not None:
+            sync_inputs = [
+                AnalysisFindingInput(
+                    severity=item["severity"] if isinstance(item, dict) else item.severity,
+                    message=item["message"] if isinstance(item, dict) else item.message,
+                    path="snippet",
+                    line=item["line"] if isinstance(item, dict) else item.line,
+                    suggestion=item["suggestion"] if isinstance(item, dict) else item.suggestion,
+                )
+                for item in result.get("details", [])
+            ]
+            result["metadata"]["pm_sync"] = pm_sync_manager.sync_findings(
+                provider=query.pm_sync.provider,
+                project=query.pm_sync.project,
+                findings=sync_inputs,
+                close_resolved=query.pm_sync.close_resolved,
+                min_severity=query.pm_sync.min_severity,
+            )
+        return DebugResponse(**result)
         language = query.language.lower()
         details, metadata = find_bugs(query.code, query.query, query.context, language, query.local_only)
         details, metadata = find_bugs(
@@ -1042,6 +1079,24 @@ async def analyze_project_endpoint(request: ProjectAnalysisRequest):
     try:
         summaries, findings, metadata = analyze_project(request.files, request.query, request.context)
         metadata["query_type"] = request.query
+        if request.pm_sync is not None:
+            sync_inputs = [
+                AnalysisFindingInput(
+                    severity=f.severity,
+                    message=f.message,
+                    path=f.path,
+                    line=f.line,
+                    suggestion=f.suggestion,
+                )
+                for f in findings
+            ]
+            metadata["pm_sync"] = pm_sync_manager.sync_findings(
+                provider=request.pm_sync.provider,
+                project=request.pm_sync.project,
+                findings=sync_inputs,
+                close_resolved=request.pm_sync.close_resolved,
+                min_severity=request.pm_sync.min_severity,
+            )
 
         return ProjectAnalysisResponse(
             files=summaries,
@@ -1053,6 +1108,71 @@ async def analyze_project_endpoint(request: ProjectAnalysisRequest):
         raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Project analysis failed: {exc}") from exc
+
+
+# --- Project Management Task Sync ---
+pm_sync_manager = TaskSyncManager()
+
+
+class PMSyncFindingPayload(BaseModel):
+    """Finding payload submitted directly to `/api/pm/sync`."""
+
+    severity: str = Field("warning", description="info, warning, or error")
+    message: str = Field(..., min_length=1, description="Finding description")
+    path: str = Field("snippet", description="File path or target identifier")
+    line: Optional[int] = Field(None, description="1-indexed line number")
+    suggestion: str = Field("", description="Recommended fix")
+
+
+class PMSyncRequest(BaseModel):
+    """Request to sync a batch of analysis findings to a PM tool."""
+
+    provider: str = Field("local", description="PM provider: local, github, jira, or linear")
+    project: str = Field(..., min_length=1, description="Project key, repo, or team ID")
+    findings: list[PMSyncFindingPayload] = Field(default_factory=list)
+    close_resolved: bool = Field(True, description="Close previously open tasks not in findings")
+    min_severity: str = Field("info", description="Minimum severity to sync")
+
+
+@app.get("/api/pm/tasks")
+async def list_pm_tasks(
+    provider: Optional[str] = Query(None, description="Filter by PM provider"),
+    project: Optional[str] = Query(None, description="Filter by project"),
+    status: Optional[str] = Query(None, description="Filter by status (open, closed)"),
+):
+    """List tasks synchronized from DevFabric analysis findings."""
+    tasks = pm_sync_manager.list_tasks(provider=provider, project=project, status=status)
+    return {
+        "tasks": [t.to_dict() for t in tasks],
+        "count": len(tasks),
+    }
+
+
+@app.post("/api/pm/sync")
+async def sync_pm_tasks(payload: PMSyncRequest):
+    """Create, update, and close PM tasks from analysis findings."""
+    try:
+        sync_inputs = [
+            AnalysisFindingInput(
+                severity=f.severity,
+                message=f.message,
+                path=f.path,
+                line=f.line,
+                suggestion=f.suggestion,
+            )
+            for f in payload.findings
+        ]
+        return pm_sync_manager.sync_findings(
+            provider=payload.provider,
+            project=payload.project,
+            findings=sync_inputs,
+            close_resolved=payload.close_resolved,
+            min_severity=payload.min_severity,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Project management sync failed: {exc}") from exc
 
 
 # --- AI Provider Boundary ---
