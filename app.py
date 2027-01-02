@@ -45,6 +45,7 @@ from backend.jobs import (
     JobSubmitRequest,
     create_job_store,
 )
+from backend.analyzer.explainability_api import create_explainability_router
 from backend.js_parser import (
     ClassInfo,
     FunctionInfo,
@@ -917,6 +918,13 @@ app.include_router(
         max_files=MAX_PROJECT_FILES,
         max_file_length=MAX_PROJECT_FILE_LENGTH,
         max_total_length=MAX_PROJECT_TOTAL_LENGTH,
+        dependencies=ANALYSIS_DEPENDENCIES,
+    )
+)
+
+app.include_router(
+    create_explainability_router(
+        max_code_length=MAX_CODE_LENGTH,
         dependencies=ANALYSIS_DEPENDENCIES,
     )
 )

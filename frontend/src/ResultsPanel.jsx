@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import AnalysisVisualizations from './AnalysisVisualizations';
+import FindingExplainability from './FindingExplainability';
 
 export default function ResultsPanel({ response, resultType, code = '', language = 'python', onError }) {
   const [copied, setCopied] = useState(false);
@@ -92,6 +93,9 @@ export default function ResultsPanel({ response, resultType, code = '', language
                   <p className="issue-message">{item.message}</p>
                   {item.suggestion && (
                     <p className="issue-suggestion">Fix: {item.suggestion}</p>
+                  )}
+                  {item.explanation && (
+                    <FindingExplainability explanation={item.explanation} />
                   )}
                 </div>
               ))}
