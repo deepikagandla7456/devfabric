@@ -1,5 +1,6 @@
 import React from 'react';
 import './ResultsComparison.css';
+import Collapsible from './Collapsible';
 
 const KEYWORDS = new Set([
   'def', 'class', 'return', 'if', 'else', 'elif', 'for', 'while', 'in', 'import',
@@ -82,29 +83,31 @@ export default function ResultsComparison({ before, after }) {
     <section className="compare" aria-labelledby="compare-title">
       <h3 id="compare-title">Code comparison</h3>
       {!changed && <p className="compare-note">No line changes detected.</p>}
-      <div className="compare-panels">
-        {['Before', 'After'].map((label, side) => (
-          <div className="compare-panel" key={label}>
-            <h4>{label}</h4>
-            <pre tabIndex={0} aria-label={`${label} code`}>
-              <code>
-                {rows.map((row, index) => {
-                  const line = row[side];
-                  return (
-                    <span className={`compare-line ${line ? line.kind : 'empty'}`} key={index}>
-                      <span className="compare-number" aria-hidden="true">{line?.number || ''}</span>
-                      <span className="compare-sign" aria-label={line?.kind === 'added' ? 'Added' : line?.kind === 'removed' ? 'Removed' : undefined}>
-                        {line?.kind === 'added' ? '+' : line?.kind === 'removed' ? '−' : ' '}
+      <Collapsible text={before.length > after.length ? before : after} label="comparison">
+        <div className="compare-panels">
+          {['Before', 'After'].map((label, side) => (
+            <div className="compare-panel" key={label}>
+              <h4>{label}</h4>
+              <pre tabIndex={0} aria-label={`${label} code`}>
+                <code>
+                  {rows.map((row, index) => {
+                    const line = row[side];
+                    return (
+                      <span className={`compare-line ${line ? line.kind : 'empty'}`} key={index}>
+                        <span className="compare-number" aria-hidden="true">{line?.number || ''}</span>
+                        <span className="compare-sign" aria-label={line?.kind === 'added' ? 'Added' : line?.kind === 'removed' ? 'Removed' : undefined}>
+                          {line?.kind === 'added' ? '+' : line?.kind === 'removed' ? '−' : ' '}
+                        </span>
+                        <span>{line ? highlightLine(line.text) : ' '}</span>
                       </span>
-                      <span>{line ? highlightLine(line.text) : ' '}</span>
-                    </span>
-                  );
-                })}
-              </code>
-            </pre>
-          </div>
-        ))}
-      </div>
+                    );
+                  })}
+                </code>
+              </pre>
+            </div>
+          ))}
+        </div>
+      </Collapsible>
     </section>
   );
 }

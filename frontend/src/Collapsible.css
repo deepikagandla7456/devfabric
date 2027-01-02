@@ -1,0 +1,9 @@
+.collapsible-toggle {
+  margin-bottom: 8px;
+}
+
+.is-collapsed pre {
+  max-height: 18em;
+  overflow: hidden;
+  border-bottom-style: dashed;
+}

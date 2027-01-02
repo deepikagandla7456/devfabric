@@ -57,6 +57,7 @@ import HowItWorks from './HowItWorks';
 import TryItNow from './TryItNow';
 import QuickStart from './QuickStart';
 import ResultsComparison from './ResultsComparison';
+import Collapsible from './Collapsible';
 import KeyboardShortcuts, { ANALYZE_SHORTCUT, ShortcutBadge, ShortcutTooltip } from './KeyboardShortcuts';
 
 import { CODE_EXAMPLES, EXAMPLE_CATEGORIES } from './codeExamples';
@@ -1549,7 +1550,9 @@ useEffect(() => {
 
             {resultType === 'explain' && (
               <>
-                <pre className="output-block">{response.analysis}</pre>
+                <Collapsible text={response.analysis} label="explanation">
+                  <pre className="output-block">{response.analysis}</pre>
+                </Collapsible>
                 <ResultsComparison before={analyzedCode} after={response.revised_code} />
                 {Array.isArray(response.suggestions) && response.suggestions.length > 0 && (
                   <div className="suggestions">
@@ -1586,7 +1589,9 @@ useEffect(() => {
                     >
                       {copiedBlockIndex === index ? 'Copied' : 'Copy'}
                     </button>
-                    <pre className="output-block">{testCode}</pre>
+                    <Collapsible text={testCode} label={`test ${index + 1}`}>
+                      <pre className="output-block">{testCode}</pre>
+                    </Collapsible>
                   </div>
                 {(result.data.tests || []).map((testCode, index) => (
                   <pre className="output-block" key={index}>
