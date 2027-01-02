@@ -1197,7 +1197,7 @@ useEffect(() => {
             placeholder="Paste your code here..."
             onChange={handleCodeChange}
             onChange={(e) => { setCode(e.target.value); setExampleId(''); }}
-            placeholder="Paste your source code here..."
+            placeholder="Paste the code you want analyzed, such as a function, a class or a whole file. Choose its language, pick an operation, then run it."
             rows={12}
             spellCheck={false}
           />
