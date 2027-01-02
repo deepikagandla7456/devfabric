@@ -44,6 +44,7 @@ from backend.js_parser import (
 from backend.auth import is_auth_enabled, require_api_key
 
 from backend.rate_limit import enforce_rate_limit
+from backend.semantic_search import search_codebase
 
 from backend.providers import ProviderError, ProviderResponse, get_model_provider
 
@@ -1053,6 +1054,55 @@ async def analyze_project_endpoint(request: ProjectAnalysisRequest):
         raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Project analysis failed: {exc}") from exc
+
+
+class SemanticSearchRequest(BaseModel):
+    """Request payload for semantic code search across a snippet or project files."""
+
+    query: str = Field(..., min_length=1, max_length=500, description="Natural-language or symbol query")
+    code: Optional[str] = Field(None, description="Optional single source snippet to search")
+    language: str = Field("python", description="Language when searching a single snippet")
+    files: list[ProjectFile] = Field(default_factory=list, description="Project files to index and search")
+    limit: int = Field(10, ge=1, le=50, description="Maximum results to return")
+    min_score: float = Field(0.05, ge=0.0, le=1.0, description="Minimum relevance score threshold")
+
+    @field_validator("query")
+    @classmethod
+    def validate_search_query(cls, value: str) -> str:
+        if not value or not value.strip():
+            raise ValueError("Search query must not be empty.")
+        return value.strip()
+
+    @model_validator(mode="after")
+    def validate_search_sources(self) -> "SemanticSearchRequest":
+        if (not self.code or not self.code.strip()) and not self.files:
+            raise ValueError("Provide either non-empty 'code' or at least one entry in 'files'.")
+        return self
+
+
+@app.post("/api/ai/search")
+async def semantic_search_endpoint(payload: SemanticSearchRequest):
+    """Search code by semantic functionality and intent."""
+    sources: list[tuple[str, str, str]] = []
+    if payload.code and payload.code.strip():
+        sources.append(("snippet", _normalize_language(payload.language), payload.code))
+    for project_file in payload.files:
+        lang = _project_language_for_path(project_file.path)
+        if lang is not None:
+            sources.append((project_file.path, lang, project_file.content))
+
+    results, metadata = search_codebase(
+        query=payload.query,
+        sources=sources,
+        limit=payload.limit,
+        min_score=payload.min_score,
+    )
+    return {
+        "query": payload.query,
+        "results": results,
+        "count": len(results),
+        "metadata": metadata,
+    }
 
 
 # --- AI Provider Boundary ---
