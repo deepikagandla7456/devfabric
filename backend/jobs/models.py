@@ -38,6 +38,9 @@ class JobSubmitRequest(BaseModel):
     query: str = Field("explain", description="What to do with the code (explain/debug)")
     context: str = Field("", description="Optional project or task context")
     framework: str = Field("pytest", description="Testing framework for generate-tests")
+    model: Optional[str] = Field(
+        None, description="Optional AI model identifier (from GET /api/ai/models); defaults to OPENAI_MODEL"
+    )
 
     @field_validator("code")
     @classmethod
