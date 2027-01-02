@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "team.no-pickle",
+      "name": "Disallow pickle imports",
+      "description": "Avoid deserializing untrusted data with Python's pickle module.",
+      "severity": "error",
+      "languages": ["python"],
+      "message": "Avoid importing {match}; untrusted pickle data can execute arbitrary code.",
+      "suggestion": "Use JSON or another safe serialization format.",
+      "match": { "import": "pickle" }
+    },
+    {
+      "id": "team.request-timeout",
+      "name": "Require timeout on HTTP requests",
+      "description": "Ensure requests calls set an explicit timeout.",
+      "severity": "warning",
+      "languages": ["python"],
+      "message": "{match}() should specify an explicit timeout.",
+      "suggestion": "Pass timeout=10 (or another appropriate value).",
+      "match": { "call": "requests.*", "without_argument": "timeout" }
+    },
+    {
+      "id": "team.no-debugger",
+      "name": "Disallow debugger statements",
+      "description": "Prevent leftover debugger breakpoints in JavaScript and TypeScript.",
+      "severity": "error",
+      "languages": ["javascript", "typescript"],
+      "message": "Remove leftover {match} statement before merging.",
+      "suggestion": "Delete the debugger breakpoint and use structured logging if needed.",
+      "match": { "text": "debugger", "whole_word": true }
+    },
+    {
+      "id": "team.todo-comment",
+      "name": "Flag TODO markers",
+      "description": "Highlight unresolved TODO notes during review.",
+      "severity": "info",
+      "languages": ["python", "javascript", "typescript", "java", "cpp", "go"],
+      "message": "Found unresolved {match} marker.",
+      "suggestion": "Resolve the item or track it with an issue number.",
+      "match": { "text": "TODO", "whole_word": true }
+    },
+    {
+      "id": "team.long-python-function",
+      "name": "Keep Python functions concise",
+      "description": "Encourage splitting functions longer than 50 lines.",
+      "severity": "info",
+      "languages": ["python"],
+      "message": "Function {match} exceeds the 50-line guideline.",
+      "suggestion": "Break the function into smaller, focused helpers.",
+      "match": { "function": { "max_lines": 50 } }
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+.custom-rules-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.custom-rules-label {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.custom-rules-upload {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.custom-rules-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.custom-rules-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.custom-rules-checkbox input {
+  width: auto;
+}
+
+.custom-rules-results {
+  margin-top: 4px;
+}
